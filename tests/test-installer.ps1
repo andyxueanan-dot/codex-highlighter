@@ -49,12 +49,21 @@ try {
         throw 'Installer did not create the startup shortcut'
     }
     $shortcutShell = New-Object -ComObject WScript.Shell
-    $startupLink = $shortcutShell.CreateShortcut($startupShortcut)
+    # WScript.Shell cannot open non-ANSI file names on every code page; read a
+    # copy saved under an ASCII name instead.
+    function Read-TestShortcut([string]$Path) {
+        if (-not (Test-Path -LiteralPath $Path)) { throw "Shortcut was not created: $Path" }
+        $copy = Join-Path $resolvedTestRoot ('read-' + [Guid]::NewGuid().ToString('N') + '.lnk')
+        Copy-Item -LiteralPath $Path -Destination $copy
+        try { return $shortcutShell.CreateShortcut($copy) }
+        finally { Remove-Item -LiteralPath $copy -Force }
+    }
+    $startupLink = Read-TestShortcut $startupShortcut
     if ($startupLink.Arguments -ne '--startup') {
         throw 'Startup shortcut does not use background watch mode'
     }
     foreach ($directory in @($testPrograms, $testDesktop)) {
-        $link = $shortcutShell.CreateShortcut((Join-Path $directory 'Codex（带高亮）.lnk'))
+        $link = Read-TestShortcut (Join-Path $directory 'Codex（带高亮）.lnk')
         if ($link.Arguments -ne '--open-codex' -or $link.TargetPath -ne $installedExecutable) {
             throw 'Combined launch shortcut must target the helper, not a version-specific Codex path'
         }

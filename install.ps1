@@ -71,14 +71,26 @@ function New-CodexHighlighterShortcut {
         [string]$Path,
         [string]$Arguments = ''
     )
+    # WScript.Shell converts the file name to the ANSI code page, so a
+    # Chinese name such as 'Codex（带高亮）.lnk' fails on English Windows.
+    # Save under an ASCII name, then rename with Unicode-safe .NET APIs.
+    $temporaryPath = Join-Path (Split-Path -Parent $Path) `
+        ('codex-highlighter-' + [Guid]::NewGuid().ToString('N') + '.lnk')
     $shell = New-Object -ComObject WScript.Shell
-    $shortcut = $shell.CreateShortcut($Path)
-    $shortcut.TargetPath = $targetExecutable
-    $shortcut.Arguments = $Arguments
-    $shortcut.WorkingDirectory = $appDirectory
-    $shortcut.Description = 'Persistent text highlighting for Codex Desktop'
-    $shortcut.IconLocation = "$targetIcon,0"
-    $shortcut.Save()
+    try {
+        $shortcut = $shell.CreateShortcut($temporaryPath)
+        $shortcut.TargetPath = $targetExecutable
+        $shortcut.Arguments = $Arguments
+        $shortcut.WorkingDirectory = $appDirectory
+        $shortcut.Description = 'Persistent text highlighting for Codex Desktop'
+        $shortcut.IconLocation = "$targetIcon,0"
+        $shortcut.Save()
+        Move-Item -LiteralPath $temporaryPath -Destination $Path -Force
+    }
+    finally {
+        if (Test-Path -LiteralPath $temporaryPath) { Remove-Item -LiteralPath $temporaryPath -Force }
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
+    }
 }
 
 function Start-CodexHighlighterDetached {

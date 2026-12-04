@@ -9,6 +9,7 @@
 - Show a grey tray icon whenever highlighting is not active, and one notification when Codex runs for a minute without a highlighting connection.
 - Log one stack trace per connection outage, then single-line summaries at 10, 100 and hourly, plus a reconnect line, so long outages no longer flood the log.
 - Let tests use a temporary data directory through `CODEX_HIGHLIGHTER_HOME`; the suite no longer writes to the user's real log.
+- Fix installation on non-Chinese Windows: shortcuts with Chinese names are saved under an ASCII name and then renamed, because `WScript.Shell` turns them into `???` on other code pages.
 - Add `package.json` with a pinned Playwright dev dependency and a GitHub Actions workflow that runs the full suite in Windows PowerShell 5.1.
 
 ## 1.2.13 - 2026-09-28
