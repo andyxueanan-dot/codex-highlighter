@@ -104,9 +104,10 @@ namespace CodexHighlighter
 
     internal static class AppPaths
     {
-        internal static readonly string Root = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "CodexHighlighter");
+        // Tests set CODEX_HIGHLIGHTER_HOME to an absolute temporary directory so
+        // they never read or write the user's real data and log.
+        internal const string HomeOverrideVariable = "CODEX_HIGHLIGHTER_HOME";
+        internal static readonly string Root = ResolveRoot();
         internal static readonly string DataFile = Path.Combine(Root, "highlights.json");
         internal static readonly string PortFile = Path.Combine(Root, "cdp-port.txt");
         internal static readonly string LogFile = Path.Combine(Root, "CodexHighlighter.log");
@@ -114,6 +115,18 @@ namespace CodexHighlighter
         internal static void Ensure()
         {
             Directory.CreateDirectory(Root);
+        }
+
+        private static string ResolveRoot()
+        {
+            string overridden = Environment.GetEnvironmentVariable(HomeOverrideVariable);
+            if (!string.IsNullOrWhiteSpace(overridden) && Path.IsPathRooted(overridden))
+            {
+                return Path.GetFullPath(overridden);
+            }
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "CodexHighlighter");
         }
     }
 
@@ -162,6 +175,8 @@ namespace CodexHighlighter
         private readonly HighlighterHost host;
         private readonly bool startupMode;
         private readonly LaunchRequestSignal launchRequest;
+        private readonly Icon activeIcon;
+        private readonly Icon inactiveIcon;
         private HighlightManagerForm managerForm;
         private bool connecting;
 
@@ -191,8 +206,10 @@ namespace CodexHighlighter
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(exit);
 
+            activeIcon = CreateTrayIcon(Color.FromArgb(255, 235, 59), Color.FromArgb(90, 75, 0));
+            inactiveIcon = CreateTrayIcon(Color.FromArgb(200, 200, 200), Color.FromArgb(95, 95, 95));
             trayIcon = new NotifyIcon();
-            trayIcon.Icon = CreateYellowIcon();
+            trayIcon.Icon = inactiveIcon;
             trayIcon.Text = "Codex Highlighter - 正在启动";
             trayIcon.ContextMenuStrip = menu;
             trayIcon.Visible = true;
@@ -209,7 +226,7 @@ namespace CodexHighlighter
             uiTimer.Start();
         }
 
-        private static Icon CreateYellowIcon()
+        private static Icon CreateTrayIcon(Color fill, Color outline)
         {
             Bitmap bitmap = new Bitmap(32, 32);
             using (Graphics graphics = Graphics.FromImage(bitmap))
@@ -220,10 +237,10 @@ namespace CodexHighlighter
                 {
                     graphics.FillEllipse(shadow, 4, 5, 25, 25);
                 }
-                using (Brush yellow = new SolidBrush(Color.FromArgb(255, 235, 59)))
-                using (Pen border = new Pen(Color.FromArgb(90, 75, 0), 2))
+                using (Brush body = new SolidBrush(fill))
+                using (Pen border = new Pen(outline, 2))
                 {
-                    graphics.FillEllipse(yellow, 3, 3, 25, 25);
+                    graphics.FillEllipse(body, 3, 3, 25, 25);
                     graphics.DrawEllipse(border, 3, 3, 25, 25);
                 }
                 using (Pen marker = new Pen(Color.FromArgb(55, 55, 55), 3))
@@ -257,6 +274,7 @@ namespace CodexHighlighter
                 Log.Write("Open Codex request completed: " + result);
                 if (result == CodexOpenResult.WaitingForNextLaunch)
                 {
+                    host.MarkAttentionNoticeShown();
                     trayIcon.ShowBalloonTip(6000, "检测到 Codex 正在运行",
                         "当前窗口尚未启用高亮。下次正常退出后，从桌面“Codex（带高亮）”打开即可。",
                         ToolTipIcon.Info);
@@ -377,8 +395,21 @@ namespace CodexHighlighter
             string status = host.Status;
             statusItem.Text = "状态：" + status;
             reinjectItem.Enabled = host.IsConnected;
-            string tooltip = "Codex Highlighter - " + status;
+            // Grey icon whenever highlighting is not actually active in Codex.
+            Icon icon = host.IsActive ? activeIcon : inactiveIcon;
+            if (!ReferenceEquals(trayIcon.Icon, icon)) trayIcon.Icon = icon;
+            string tooltip = host.NeedsAttention
+                ? "Codex Highlighter - 高亮未生效（双击查看原因）"
+                : "Codex Highlighter - " + status;
             trayIcon.Text = tooltip.Length <= 63 ? tooltip : tooltip.Substring(0, 63);
+            if (host.TakeAttentionNotice())
+            {
+                Log.Write("Notified user: Codex is running without a highlighting connection");
+                trayIcon.ShowBalloonTip(10000, "Codex 高亮未生效",
+                    "Codex 正在运行，但没有开启高亮连接。请退出 Codex，" +
+                    "再从桌面或开始菜单的“Codex（带高亮）”打开。",
+                    ToolTipIcon.Warning);
+            }
         }
 
         private void OnExit(object sender, EventArgs eventArgs)
@@ -394,6 +425,8 @@ namespace CodexHighlighter
             host.Dispose();
             trayIcon.Visible = false;
             trayIcon.Dispose();
+            activeIcon.Dispose();
+            inactiveIcon.Dispose();
             base.ExitThreadCore();
         }
     }
@@ -404,6 +437,10 @@ namespace CodexHighlighter
         private const int DefaultPort = 9460;
         private const int HealthyMonitorInterval = 15000;
         private const int DisconnectedMonitorInterval = 5000;
+        // A launch with highlighting normally exposes its endpoint within seconds.
+        // Only warn after a sustained outage so startup races stay silent.
+        private static readonly TimeSpan AttentionDelay = TimeSpan.FromSeconds(60);
+        private const int HourlyFailureSummary = 3600000 / DisconnectedMonitorInterval;
         private readonly object statusGate = new object();
         private readonly object connectionGate = new object();
         private readonly CdpClient cdp = new CdpClient();
@@ -420,6 +457,8 @@ namespace CodexHighlighter
         private string status = "等待连接";
         private bool active;
         private bool connected;
+        private DateTime disconnectedSince = DateTime.MinValue;
+        private bool attentionNoticeShown;
 
         internal HighlighterHost()
         {
@@ -442,6 +481,37 @@ namespace CodexHighlighter
             get { lock (statusGate) return connected; }
         }
 
+        // True while Codex runs without a usable highlighting connection for a
+        // sustained period: the user is reading a transcript with no highlights.
+        internal bool NeedsAttention
+        {
+            get
+            {
+                lock (statusGate)
+                {
+                    return !active && disconnectedSince != DateTime.MinValue &&
+                        DateTime.UtcNow - disconnectedSince >= AttentionDelay;
+                }
+            }
+        }
+
+        // Returns true once per outage so the tray can notify without repeating.
+        internal bool TakeAttentionNotice()
+        {
+            lock (statusGate)
+            {
+                if (attentionNoticeShown || active || disconnectedSince == DateTime.MinValue ||
+                    DateTime.UtcNow - disconnectedSince < AttentionDelay) return false;
+                attentionNoticeShown = true;
+                return true;
+            }
+        }
+
+        internal void MarkAttentionNoticeShown()
+        {
+            lock (statusGate) attentionNoticeShown = true;
+        }
+
         private void SetStatus(string value, bool isConnected, bool isActive)
         {
             lock (statusGate)
@@ -450,6 +520,38 @@ namespace CodexHighlighter
                 connected = isConnected;
                 active = isActive;
             }
+        }
+
+        private void ResetOutage()
+        {
+            lock (statusGate)
+            {
+                disconnectedSince = DateTime.MinValue;
+                attentionNoticeShown = false;
+            }
+        }
+
+        private void BeginOutage()
+        {
+            lock (statusGate)
+            {
+                if (disconnectedSince == DateTime.MinValue) disconnectedSince = DateTime.UtcNow;
+            }
+        }
+
+        internal static bool ShouldLogFailureSummary(int failures)
+        {
+            return failures == 10 || failures == 100 ||
+                failures > 0 && failures % HourlyFailureSummary == 0;
+        }
+
+        internal static string DescribeFailure(Exception exception)
+        {
+            Exception root = exception;
+            while (root.InnerException != null) root = root.InnerException;
+            string message = (root.Message ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
+            if (message.Length > 200) message = message.Substring(0, 200);
+            return root.GetType().Name + ": " + message;
         }
 
         internal void EnsureConnected(bool interactive)
@@ -726,6 +828,7 @@ namespace CodexHighlighter
                     if (!CodexProcessManager.IsRunning(executable))
                     {
                         consecutiveFailures = 0;
+                        ResetOutage();
                         SetStatus("等待 Codex 启动", false, false);
                         return;
                     }
@@ -799,7 +902,12 @@ namespace CodexHighlighter
 
                 if (!string.IsNullOrEmpty(bestData)) store.SaveIfNewer(bestData);
                 int count = store.Count(bestData);
+                if (consecutiveFailures > 0)
+                {
+                    Log.Write("Monitor reconnected after " + consecutiveFailures + " consecutive failure(s)");
+                }
                 consecutiveFailures = 0;
+                ResetOutage();
                 if (attempt <= 3) Log.Write("Monitor attempt " + attempt + " completed");
                 SetStatus("已启用（" + count + " 处高亮）", true, true);
             }
@@ -873,12 +981,20 @@ namespace CodexHighlighter
         private void HandleMonitorFailure(Exception exception)
         {
             int failures = Interlocked.Increment(ref consecutiveFailures);
-            if (failures == 1 || failures % 10 == 0)
+            BeginOutage();
+            // One full stack trace per outage; afterwards a single summary line
+            // at 10, 100 and then hourly, so a long outage cannot flush the log.
+            if (failures == 1)
             {
-                Log.Write("Monitor connection failed (attempt " + failures + ")", exception);
+                Log.Write("Monitor connection failed", exception);
+            }
+            else if (ShouldLogFailureSummary(failures))
+            {
+                Log.Write("Monitor still disconnected: " + failures +
+                    " consecutive failures (" + DescribeFailure(exception) + ")");
             }
             SetStatus(
-                "高亮连接已中断；不会自动重启 Codex，可从托盘手动重连",
+                "高亮未连接；不会自动重启 Codex。请退出 Codex，再从“Codex（带高亮）”打开",
                 false,
                 false);
             // Rediscover after a port change without relaunching either application.

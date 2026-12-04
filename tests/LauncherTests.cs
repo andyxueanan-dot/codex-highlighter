@@ -109,6 +109,7 @@ namespace CodexHighlighter
                 CheckEndpoint("app://unrelated/index.html", false);
                 Console.WriteLine("PASS Codex endpoint identity");
                 RetentionTests.Run();
+                HostTests.Run();
                 return 0;
             }
             catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }

@@ -35,6 +35,12 @@ if (-not $chrome) { throw 'Google Chrome or Microsoft Edge was not found' }
 & $node --check $script
 if ($LASTEXITCODE -ne 0) { throw 'JavaScript syntax check failed' }
 
+# Keep every test away from the user's real highlights, port file and log.
+$testHome = Join-Path ([IO.Path]::GetTempPath()) ('CodexHighlighter-test-home-' + [Guid]::NewGuid().ToString('N'))
+$previousHome = $env:CODEX_HIGHLIGHTER_HOME
+$env:CODEX_HIGHLIGHTER_HOME = $testHome
+try {
+
 & (Join-Path $projectRoot 'build.ps1')
 
 $selfTestArguments = @('--self-test', '--self-test-output', $selfTestOutput)
@@ -66,6 +72,18 @@ try {
 }
 finally {
     $env:NODE_PATH = $previousNodePath
+}
+
+$testLog = Join-Path $testHome 'CodexHighlighter.log'
+if (-not (Test-Path -LiteralPath $testLog) -or
+    -not (Select-String -LiteralPath $testLog -SimpleMatch 'Saved automatic retention backup' -Quiet)) {
+    throw 'Test logging did not stay inside the isolated data directory'
+}
+Write-Output 'PASS test data and log isolation'
+}
+finally {
+    $env:CODEX_HIGHLIGHTER_HOME = $previousHome
+    if (Test-Path -LiteralPath $testHome) { Remove-Item -LiteralPath $testHome -Recurse -Force }
 }
 
 Write-Output 'ALL TESTS PASSED'
