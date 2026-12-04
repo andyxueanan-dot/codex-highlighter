@@ -92,6 +92,16 @@ async function clickSelectionDelete(page) {
   });
 }
 
+// Waits up to 15 s for a page condition without throwing, so the caller's own
+// assertion can report the full state when it never becomes true.
+async function waitForCondition(page, predicate, timeout = 15000) {
+  try {
+    await page.waitForFunction(predicate, null, { timeout, polling: 100 });
+  } catch (error) {
+    if (!/Timeout/i.test(String(error && error.message))) throw error;
+  }
+}
+
 function intersects(left, right) {
   return !(
     left.right <= right.left ||
@@ -360,7 +370,16 @@ function intersects(left, right) {
       const table = document.querySelector("#css-grid-table");
       table.outerHTML = table.outerHTML;
     });
-    await page.waitForTimeout(1400);
+    // Re-anchoring runs in idle-time slices; poll instead of a fixed delay so a
+    // slow CI machine does not fail. The detailed check below reports problems.
+    await waitForCondition(page, () =>
+      Array.from(CSS.highlights.get("codex-study-highlight-green") || []).some(
+        (range) =>
+          range.toString() === "厚而平整的一大块" &&
+          range.startContainer?.parentElement?.id === "css-grid-cell" &&
+          range.startContainer.isConnected,
+      ),
+    );
     const cssGridRange = await page.evaluate(() => {
       const ranges = Array.from(
         CSS.highlights.get("codex-study-highlight-green") || [],
@@ -520,7 +539,11 @@ function intersects(left, right) {
       document.querySelector("#answer").outerHTML =
         `<p id="answer">Alpha beta gamma delta. Stable anchoring test.</p>`;
     });
-    await page.waitForTimeout(3500);
+    await waitForCondition(page, () =>
+      Array.from(CSS.highlights.get("codex-study-highlight-yellow") || []).some(
+        (range) => range.toString() === "beta gamma" && range.startContainer?.isConnected,
+      ),
+    );
     const connectedRerenderRange = await page.evaluate(() => ({
       ranges: Array.from(
         CSS.highlights.get("codex-study-highlight-yellow") || [],
