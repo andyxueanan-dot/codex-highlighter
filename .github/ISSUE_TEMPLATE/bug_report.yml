@@ -1,0 +1,48 @@
+name: Bug report / 问题反馈
+description: Something does not work as expected. 功能不正常。
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report! Please do not paste private conversations or attach `highlights.json`.
+        感谢反馈！请不要贴出私人对话内容或上传 `highlights.json`。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened? / 发生了什么？
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: highlighter-version
+    attributes:
+      label: Codex Highlighter version / 高亮器版本
+      description: Right-click `%LOCALAPPDATA%\CodexHighlighter\app\CodexHighlighter.exe` → Properties → Details.
+      placeholder: "1.4.1"
+    validations:
+      required: true
+  - type: input
+    id: codex-version
+    attributes:
+      label: Codex version / Codex 版本
+      placeholder: "26.1123.13983.0"
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows version / Windows 版本
+      placeholder: "Windows 11 24H2"
+  - type: dropdown
+    id: tray-icon
+    attributes:
+      label: Tray icon color / 托盘图标颜色
+      options:
+        - Yellow (highlighting on) / 黄色
+        - Grey (highlighting off) / 灰色
+        - Not visible / 看不到图标
+  - type: textarea
+    id: log
+    attributes:
+      label: Log / 日志
+      description: The last 30 lines of `%LOCALAPPDATA%\CodexHighlighter\CodexHighlighter.log`.
+      render: text

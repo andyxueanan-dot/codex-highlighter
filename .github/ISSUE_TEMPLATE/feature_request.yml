@@ -1,0 +1,21 @@
+name: Feature request / 功能建议
+description: Suggest an improvement. 提一个改进建议。
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve? / 想解决什么问题？
+      description: Describe the situation where the current behavior gets in your way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea / 你的想法
+      description: How you would like it to work. Screenshots or sketches are welcome (no private conversations).
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives / 其他做法
+      description: Anything you have tried instead.
