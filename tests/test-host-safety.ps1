@@ -11,7 +11,7 @@ function Get-Body([string]$Pattern, [string]$What) {
 }
 
 $body = Get-Body 'private void HandleMonitorFailure\(Exception exception\)(?<body>[\s\S]*?)\r?\n\s*internal void ForceReinject\(' 'HandleMonitorFailure'
-if ($body -match 'CodexProcessManager\.(Close|Launch|TerminateFreshLaunch)' -or
+if ($body -match 'CodexProcessManager\.(Close|ForceClose|Launch|TerminateFreshLaunch)' -or
     $body -match 'Process\.(Kill|CloseMainWindow)') {
     throw 'Background monitor failure handling can still close or relaunch Codex'
 }
@@ -25,9 +25,18 @@ if ($interactive -notmatch 'MessageBox\.Show' -or
     $interactive -notmatch 'CodexProcessManager\.Launch') {
     throw 'The explicit confirmed reconnect path could not be verified'
 }
+# Force close needs a second, separate confirmation after a polite close failed.
+$forceIndex = $interactive.IndexOf('CodexProcessManager.ForceClose')
+$closeIndex = $interactive.IndexOf('CodexProcessManager.Close')
+$warningIndex = $interactive.IndexOf('MessageBoxIcon.Warning')
+if ($forceIndex -lt 0 -or $closeIndex -lt 0 -or $warningIndex -lt $closeIndex -or $warningIndex -gt $forceIndex -or
+    $interactive -notmatch 'force != DialogResult\.Yes') {
+    throw 'Force close is not guarded by its own confirmation after a failed close'
+}
 if ([regex]::Matches($source, 'CodexProcessManager\.Close').Count -ne 1 -or
     [regex]::Matches($source, 'CodexProcessManager\.Launch').Count -ne 3 -or
-    [regex]::Matches($source, 'CodexProcessManager\.TerminateFreshLaunch').Count -ne 1) {
+    [regex]::Matches($source, 'CodexProcessManager\.TerminateFreshLaunch').Count -ne 1 -or
+    [regex]::Matches($source, 'CodexProcessManager\.ForceClose').Count -ne 1) {
     throw 'Unexpected process restart or launch paths'
 }
 
@@ -38,12 +47,12 @@ foreach ($required in @('CodexAutoRestart\.Enabled', 'ChooseRestartCandidate', '
         'CodexProcessManager\.TerminateFreshLaunch', 'CodexProcessManager\.Launch')) {
     if ($fresh -notmatch $required) { throw "Fresh-launch restart is missing guard: $required" }
 }
-if ($fresh -match 'CodexProcessManager\.Close|MessageBox') {
+if ($fresh -match 'CodexProcessManager\.(Close|ForceClose)|MessageBox') {
     throw 'Fresh-launch restart must not touch an established Codex window'
 }
 
 $monitorBody = Get-Body 'private void MonitorTick\(object state\)(?<body>[\s\S]*?)internal static bool IsMainRendererTarget' 'MonitorTick'
-if ($monitorBody -match 'CodexProcessManager\.(Close|Launch|TerminateFreshLaunch)|EnsureConnected|OpenCodex') {
+if ($monitorBody -match 'CodexProcessManager\.(Close|ForceClose|Launch|TerminateFreshLaunch)|EnsureConnected|OpenCodex') {
     throw 'Background watcher may only use the guarded fresh-launch path'
 }
 
@@ -56,8 +65,11 @@ foreach ($required in @('CodexAutoRestart\.IsFresh', 'CodexAutoRestart\.HasDebug
         throw "TerminateFreshLaunch does not re-verify: $required"
     }
 }
-if ($processManager.Replace($terminate.Value, '') -match '\.Kill\(') {
-    throw 'Only a just-opened Codex instance may ever be ended'
+$forceClose = [regex]::Match($processManager,
+    'internal static bool ForceClose\(string executable\)(?<body>[\s\S]*?)\r?\n\s*private static List<ProcessRecord> CodexProcesses\(')
+if (-not $forceClose.Success) { throw 'Could not locate ForceClose' }
+if ($processManager.Replace($terminate.Value, '').Replace($forceClose.Value, '') -match '\.Kill\(') {
+    throw 'Codex may only be ended as a just-opened instance or after confirmed force close'
 }
 
 Write-Output 'PASS host-background-recovery-is-non-destructive'

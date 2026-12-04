@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1 - 2026-12-04
+
+- Fix **连接或重启 Codex（需确认）** doing nothing useful when Codex hides to the notification area instead of quitting: it now asks every visible Codex window to close, and if Codex is still running it asks a second, separate confirmation before ending Codex and reopening it with highlighting. Declining leaves Codex running.
+- Find Codex processes through WMI for closing instead of relying on a main-window handle, which is empty while Codex sits in the notification area.
+
 ## 1.4.0 - 2026-12-04
 
 - Open Codex from any entry point (its own Start menu item, taskbar pin or desktop icon) and highlighting turns on: when the tray app sees a Codex instance that started within the last 20 seconds without the debugging port, it ends that fresh instance once and reopens it with the port. Windows already in use are never touched, a two-minute cooldown prevents loops, and a tray switch turns the behavior off.

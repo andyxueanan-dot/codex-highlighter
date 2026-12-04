@@ -34,7 +34,7 @@ Safety rules enforced by `tests/test-host-safety.ps1`:
 - Background failure handling never closes or launches Codex.
 - The only unattended restart is `RestartFreshUnportedLaunch`, which must check the opt-out switch, the candidate rule and the cooldown.
 - `.Kill(` inside `CodexProcessManager` is allowed only in `TerminateFreshLaunch`, which must re-verify freshness and the missing port.
-- The confirmed tray action **连接或重启 Codex（需确认）** is the only path that closes an established window, and it uses `CloseMainWindow`, never a forced kill.
+- The tray action **连接或重启 Codex（需确认）** is the only path that closes an established window. After the first confirmation it posts `WM_CLOSE` to every visible Codex window. Codex usually hides to the notification area rather than quitting, so if it is still running the user gets a second warning dialog (default button: No); only a Yes there calls `CodexProcessManager.ForceClose`, which ends the Codex processes. `.Kill(` is allowed only in `TerminateFreshLaunch` and `ForceClose`, and `ForceClose` has exactly one caller.
 
 ## Tray states
 

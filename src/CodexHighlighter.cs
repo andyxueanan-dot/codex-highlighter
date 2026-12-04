@@ -19,8 +19,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Codex Highlighter")]
 [assembly: AssemblyDescription("Persistent five-color text highlighting for the Codex desktop transcript")]
 [assembly: AssemblyProduct("Codex Highlighter")]
-[assembly: AssemblyVersion("1.4.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.4.1.0")]
+[assembly: AssemblyFileVersion("1.4.1.0")]
 
 namespace CodexHighlighter
 {
@@ -452,7 +452,7 @@ namespace CodexHighlighter
 
     internal sealed class HighlighterHost : IDisposable
     {
-        private const string Version = "1.4.0";
+        private const string Version = "1.4.1";
         private const int DefaultPort = 9460;
         private const int HealthyMonitorInterval = 15000;
         private const int DisconnectedMonitorInterval = 5000;
@@ -616,7 +616,31 @@ namespace CodexHighlighter
                     return;
                 }
                 SetStatus("正在关闭 Codex", false, false);
-                CodexProcessManager.Close(executable);
+                if (!CodexProcessManager.Close(executable))
+                {
+                    // Codex usually hides to the notification area instead of
+                    // quitting, so a polite close request often has no effect.
+                    DialogResult force = MessageBox.Show(
+                        "Codex 没有退出（它可能只是缩到了系统托盘）。\r\n\r\n" +
+                        "要强制结束 Codex 并带高亮重新打开吗？\r\n" +
+                        "Codex 里正在运行的任务会被中断。",
+                        "Codex Highlighter",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Warning,
+                        MessageBoxDefaultButton.Button2);
+                    if (force != DialogResult.Yes)
+                    {
+                        Log.Write("Reconnect canceled: Codex did not exit and force close was declined");
+                        SetStatus("等待用户重启 Codex", false, false);
+                        return;
+                    }
+                    Log.Write("User confirmed force-closing Codex to reconnect");
+                    if (!CodexProcessManager.ForceClose(executable))
+                    {
+                        SetStatus("Codex 未能结束", false, false);
+                        throw new InvalidOperationException("无法结束 Codex 进程。请在任务管理器中结束 Codex 后重试。");
+                    }
+                }
             }
 
             port = SelectFreePort(DefaultPort);
@@ -1335,6 +1359,9 @@ namespace CodexHighlighter
         [DllImport("user32.dll")]
         private static extern bool IsWindowVisible(IntPtr window);
         [DllImport("user32.dll")]
+        private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+        private const uint WmClose = 0x0010;
+        [DllImport("user32.dll")]
         private static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
         private delegate bool WindowCallback(IntPtr window, IntPtr parameter);
 
@@ -1388,27 +1415,6 @@ namespace CodexHighlighter
             return result;
         }
 
-        private static List<Process> RootProcesses(string executable)
-        {
-            List<Process> roots = new List<Process>();
-            foreach (Process process in MatchingProcesses(executable))
-            {
-                try
-                {
-                    if (!process.HasExited && process.MainWindowHandle != IntPtr.Zero)
-                    {
-                        roots.Add(process);
-                        continue;
-                    }
-                }
-                catch (InvalidOperationException)
-                {
-                }
-                process.Dispose();
-            }
-            return roots;
-        }
-
         private static void DisposeProcesses(List<Process> processes)
         {
             foreach (Process process in processes) process.Dispose();
@@ -1449,33 +1455,101 @@ namespace CodexHighlighter
             finally { DisposeProcesses(roots); }
         }
 
-        internal static void Close(string executable)
+        // Asks every visible Codex window to close and waits. Returns false when
+        // Codex is still running (it normally hides to the notification area).
+        internal static bool Close(string executable)
         {
-            List<Process> roots = RootProcesses(executable);
-            if (roots.Count == 0) return;
-            List<int> rootIds = new List<int>();
-            foreach (Process process in roots)
+            List<int> ids = new List<int>();
+            foreach (ProcessRecord record in CodexProcesses(executable)) ids.Add(record.ProcessId);
+            if (ids.Count == 0) return true;
+            HashSet<int> owners = new HashSet<int>(ids);
+            int requested = 0;
+            EnumWindows(delegate(IntPtr window, IntPtr parameter)
             {
-                try
-                {
-                    rootIds.Add(process.Id);
-                    if (!process.HasExited) process.CloseMainWindow();
-                }
-                catch (InvalidOperationException)
-                {
-                }
-            }
-            DisposeProcesses(roots);
+                int pid;
+                GetWindowThreadProcessId(window, out pid);
+                if (owners.Contains(pid) && IsWindowVisible(window) && PostMessage(window, WmClose, IntPtr.Zero, IntPtr.Zero))
+                    requested++;
+                return true;
+            }, IntPtr.Zero);
+            Log.Write("Asked " + requested + " Codex window(s) to close");
 
-            DateTime deadline = DateTime.UtcNow.AddSeconds(12);
+            DateTime deadline = DateTime.UtcNow.AddSeconds(requested > 0 ? 10 : 1);
             while (DateTime.UtcNow < deadline)
             {
                 Thread.Sleep(200);
-                if (AllExited(rootIds)) return;
+                if (AllExited(ids)) return true;
             }
+            Log.Write("Codex is still running after the close request");
+            return false;
+        }
 
-            throw new InvalidOperationException(
-                "Codex 尚未正常退出，已取消重连。请保存工作并手动关闭后，从“Codex（带高亮）”打开。");
+        // Ends every Codex process. Only called after the user confirmed it in a dialog.
+        internal static bool ForceClose(string executable)
+        {
+            int ended = 0;
+            DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+            // Re-check after each round: a dying instance can briefly start
+            // helper processes, and a leftover would swallow the relaunch.
+            for (int round = 0; round < 3 && DateTime.UtcNow < deadline; round++)
+            {
+                List<ProcessRecord> records = CodexProcesses(executable);
+                if (records.Count == 0)
+                {
+                    Log.Write("Force-closed " + ended + " Codex process(es)");
+                    return true;
+                }
+                // Main processes first, so helpers are not respawned.
+                records.Sort(delegate(ProcessRecord left, ProcessRecord right)
+                {
+                    bool leftRoot = left.CommandLine.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) < 0;
+                    bool rightRoot = right.CommandLine.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) < 0;
+                    return leftRoot == rightRoot ? 0 : (leftRoot ? -1 : 1);
+                });
+                List<int> ids = new List<int>();
+                foreach (ProcessRecord record in records)
+                {
+                    ids.Add(record.ProcessId);
+                    try
+                    {
+                        using (Process process = Process.GetProcessById(record.ProcessId))
+                        {
+                            if (process.StartTime.ToUniversalTime() > record.CreatedUtc.AddSeconds(1)) continue;
+                            if (!process.HasExited)
+                            {
+                                process.Kill();
+                                ended++;
+                            }
+                        }
+                    }
+                    catch (ArgumentException)
+                    {
+                    }
+                    catch (InvalidOperationException)
+                    {
+                    }
+                    catch (System.ComponentModel.Win32Exception exception)
+                    {
+                        Log.Write("Could not end Codex process " + record.ProcessId, exception);
+                    }
+                }
+                while (DateTime.UtcNow < deadline && !AllExited(ids)) Thread.Sleep(200);
+                Thread.Sleep(500);
+            }
+            bool gone = CodexProcesses(executable).Count == 0;
+            Log.Write(gone
+                ? "Force-closed " + ended + " Codex process(es)"
+                : "Codex processes are still running after force close");
+            return gone;
+        }
+
+        private static List<ProcessRecord> CodexProcesses(string executable)
+        {
+            string expected = Path.GetFullPath(executable);
+            return QueryProcesses(Path.GetFileName(expected)).FindAll(delegate(ProcessRecord record)
+            {
+                return string.Equals(record.ExecutablePath, expected, StringComparison.OrdinalIgnoreCase);
+            });
         }
 
         private static bool AllExited(List<int> processIds)
