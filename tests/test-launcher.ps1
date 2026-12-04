@@ -4,7 +4,7 @@ $compiler = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $testExe = Join-Path $projectRoot 'dist\LauncherTests.exe'
 & $compiler /nologo /target:exe /main:CodexHighlighter.LauncherTests "/out:$testExe" `
     /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll `
-    /reference:System.Web.Extensions.dll /reference:System.Windows.Forms.dll `
+    /reference:System.Web.Extensions.dll /reference:System.Management.dll /reference:System.Windows.Forms.dll `
     (Join-Path $projectRoot 'src\CodexLauncher.cs') `
     (Join-Path $projectRoot 'src\CodexHighlighter.cs') `
     (Join-Path $projectRoot 'src\HighlightManagerForm.cs') `

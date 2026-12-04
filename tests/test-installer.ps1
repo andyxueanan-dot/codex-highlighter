@@ -62,6 +62,13 @@ try {
     if ($startupLink.Arguments -ne '--startup') {
         throw 'Startup shortcut does not use background watch mode'
     }
+    $desktopLaunch = Join-Path $testDesktop 'Codex（带高亮）.lnk'
+    if (Test-Path -LiteralPath $desktopLaunch) {
+        throw 'Installer created the desktop shortcut without -DesktopShortcut'
+    }
+    & (Join-Path $projectRoot 'install.ps1') `
+        -InstallRoot $resolvedTestRoot -NoStart -DesktopShortcut `
+        -ProgramsDirectory $testPrograms -StartupDirectory $testStartup -DesktopDirectory $testDesktop
     foreach ($directory in @($testPrograms, $testDesktop)) {
         $link = Read-TestShortcut (Join-Path $directory 'Codex（带高亮）.lnk')
         if ($link.Arguments -ne '--open-codex' -or $link.TargetPath -ne $installedExecutable) {
@@ -77,6 +84,10 @@ try {
         -InstallRoot $resolvedTestRoot -NoStart `
         -ProgramsDirectory $testPrograms -StartupDirectory $testStartup -DesktopDirectory $testDesktop
     if (-not $lockedFixture.WaitForExit(5000)) { throw 'Old app survived update' }
+    if (Test-Path -LiteralPath $desktopLaunch) {
+        throw 'Update without -DesktopShortcut did not remove the old desktop shortcut'
+    }
+    New-Item -ItemType File -Path $desktopLaunch -Force | Out-Null
     if ((Get-FileHash $installedExecutable).Hash -ne (Get-FileHash (Join-Path $projectRoot 'dist\CodexHighlighter.exe')).Hash) {
         throw 'Updated executable does not match the new build'
     }

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Management;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -16,10 +17,10 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Codex Highlighter")]
-[assembly: AssemblyDescription("Persistent yellow text highlighting for the Codex desktop transcript")]
+[assembly: AssemblyDescription("Persistent five-color text highlighting for the Codex desktop transcript")]
 [assembly: AssemblyProduct("Codex Highlighter")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 namespace CodexHighlighter
 {
@@ -201,6 +202,23 @@ namespace CodexHighlighter
                 delegate { OpenCodex(); }));
             menu.Items.Add(reconnectItem);
             menu.Items.Add(reinjectItem);
+            ToolStripMenuItem autoRestart = new ToolStripMenuItem("从任意入口打开 Codex 都自动启用高亮");
+            autoRestart.CheckOnClick = true;
+            autoRestart.Checked = CodexAutoRestart.Enabled;
+            autoRestart.CheckedChanged += delegate
+            {
+                try
+                {
+                    CodexAutoRestart.Enabled = autoRestart.Checked;
+                    Log.Write("Automatic enable on normal launch: " + (autoRestart.Checked ? "on" : "off"));
+                }
+                catch (Exception exception)
+                {
+                    Log.Write("Could not change automatic enable setting", exception);
+                    autoRestart.Checked = CodexAutoRestart.Enabled;
+                }
+            };
+            menu.Items.Add(autoRestart);
             menu.Items.Add(manageData);
             menu.Items.Add(openFolder);
             menu.Items.Add(new ToolStripSeparator());
@@ -276,7 +294,7 @@ namespace CodexHighlighter
                 {
                     host.MarkAttentionNoticeShown();
                     trayIcon.ShowBalloonTip(6000, "检测到 Codex 正在运行",
-                        "当前窗口尚未启用高亮。下次正常退出后，从桌面“Codex（带高亮）”打开即可。",
+                        "当前窗口尚未启用高亮。完全退出 Codex 后重新打开，即可自动启用。",
                         ToolTipIcon.Info);
                 }
                 else if (result == CodexOpenResult.Started)
@@ -406,8 +424,9 @@ namespace CodexHighlighter
             {
                 Log.Write("Notified user: Codex is running without a highlighting connection");
                 trayIcon.ShowBalloonTip(10000, "Codex 高亮未生效",
-                    "Codex 正在运行，但没有开启高亮连接。请退出 Codex，" +
-                    "再从桌面或开始菜单的“Codex（带高亮）”打开。",
+                    CodexAutoRestart.Enabled
+                        ? "这个 Codex 窗口打开时还没有启用高亮。完全退出 Codex 后重新打开，即可自动启用。"
+                        : "Codex 正在运行，但没有开启高亮连接。请退出 Codex，再从开始菜单的“Codex（带高亮）”打开。",
                     ToolTipIcon.Warning);
             }
         }
@@ -433,7 +452,7 @@ namespace CodexHighlighter
 
     internal sealed class HighlighterHost : IDisposable
     {
-        private const string Version = "1.3.0";
+        private const string Version = "1.4.0";
         private const int DefaultPort = 9460;
         private const int HealthyMonitorInterval = 15000;
         private const int DisconnectedMonitorInterval = 5000;
@@ -459,6 +478,9 @@ namespace CodexHighlighter
         private bool connected;
         private DateTime disconnectedSince = DateTime.MinValue;
         private bool attentionNoticeShown;
+        private DateTime lastAutoRestartUtc = DateTime.MinValue;
+        private System.Threading.Timer processWatchTimer;
+        private HashSet<int> seenCodexProcesses = new HashSet<int>();
 
         internal HighlighterHost()
         {
@@ -769,8 +791,81 @@ namespace CodexHighlighter
             throw new InvalidOperationException("找不到可用的本机调试端口。");
         }
 
+        // Opening Codex normally starts it without the debugging port. Close that
+        // fresh, still-unused instance once and reopen it with the port.
+        private bool RestartFreshUnportedLaunch(string executable)
+        {
+            if (!CodexAutoRestart.Enabled) return false;
+            DateTime now = DateTime.UtcNow;
+            CodexRootInfo candidate;
+            try
+            {
+                candidate = CodexAutoRestart.ChooseRestartCandidate(
+                    CodexProcessManager.InspectRoots(executable), now);
+            }
+            catch (Exception exception)
+            {
+                Log.Write("Could not inspect Codex processes", exception);
+                return false;
+            }
+            if (candidate == null) return false;
+            if (!CodexAutoRestart.CooldownElapsed(lastAutoRestartUtc, now))
+            {
+                // The previous reopen did not produce a highlighting connection;
+                // do not loop. The tray notification explains the manual path.
+                return false;
+            }
+            lastAutoRestartUtc = now;
+            Log.Write("Codex was opened without highlighting (pid " + candidate.ProcessId + ", " +
+                (int)(now - candidate.CreatedUtc).TotalMilliseconds + " ms old); reopening it once with the port");
+            SetStatus("正在为刚打开的 Codex 启用高亮", false, false);
+            if (!CodexProcessManager.TerminateFreshLaunch(executable, candidate)) return false;
+            port = SelectFreePort(DefaultPort);
+            SavePort(port);
+            initializedTargets.Clear();
+            CodexProcessManager.Launch(executable, port);
+            Log.Write("Reopened Codex with highlighting on port " + port);
+            SetStatus("正在等待 Codex 窗口", false, false);
+            return true;
+        }
+
+        // Polls cheaply for newly started Codex processes so a normal launch is
+        // noticed within about a second instead of at the next monitor tick.
+        private void ProcessWatchTick(object state)
+        {
+            if (disposed || !CodexAutoRestart.Enabled) return;
+            bool fresh = false;
+            HashSet<int> current = new HashSet<int>();
+            Process[] processes = Process.GetProcessesByName("ChatGPT");
+            try
+            {
+                foreach (Process process in processes)
+                {
+                    current.Add(process.Id);
+                    if (seenCodexProcesses.Contains(process.Id)) continue;
+                    try
+                    {
+                        if (DateTime.Now - process.StartTime < CodexAutoRestart.MaxAge) fresh = true;
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            finally
+            {
+                foreach (Process process in processes) process.Dispose();
+            }
+            seenCodexProcesses = current;
+            if (fresh) MonitorNow();
+        }
+
         private void StartMonitor()
         {
+            if (processWatchTimer == null)
+            {
+                processWatchTimer = new System.Threading.Timer(ProcessWatchTick, null, 1000, 1000);
+            }
             Log.Write("Starting renderer monitor on CDP port " + port);
             if (monitorTimer == null)
             {
@@ -832,6 +927,7 @@ namespace CodexHighlighter
                         SetStatus("等待 Codex 启动", false, false);
                         return;
                     }
+                    if (RestartFreshUnportedLaunch(executable)) return;
                 }
                 if (attempt <= 3) Log.Write("Monitor attempt " + attempt + " started");
                 List<CdpTarget> targets = cdp.GetTargets(port);
@@ -907,6 +1003,7 @@ namespace CodexHighlighter
                     Log.Write("Monitor reconnected after " + consecutiveFailures + " consecutive failure(s)");
                 }
                 consecutiveFailures = 0;
+                lastAutoRestartUtc = DateTime.MinValue;
                 ResetOutage();
                 if (attempt <= 3) Log.Write("Monitor attempt " + attempt + " completed");
                 SetStatus("已启用（" + count + " 处高亮）", true, true);
@@ -982,6 +1079,8 @@ namespace CodexHighlighter
         {
             int failures = Interlocked.Increment(ref consecutiveFailures);
             BeginOutage();
+            // Re-check at once: Codex may just have been reopened without the port.
+            if (failures == 1) Interlocked.Exchange(ref immediateMonitorRequested, 1);
             // One full stack trace per outage; afterwards a single summary line
             // at 10, 100 and then hourly, so a long outage cannot flush the log.
             if (failures == 1)
@@ -994,7 +1093,7 @@ namespace CodexHighlighter
                     " consecutive failures (" + DescribeFailure(exception) + ")");
             }
             SetStatus(
-                "高亮未连接；不会自动重启 Codex。请退出 Codex，再从“Codex（带高亮）”打开",
+                "高亮未连接；不会自动重启正在使用的 Codex。完全退出 Codex 后重新打开即可",
                 false,
                 false);
             // Rediscover after a port change without relaunching either application.
@@ -1089,6 +1188,11 @@ namespace CodexHighlighter
         public void Dispose()
         {
             disposed = true;
+            if (processWatchTimer != null)
+            {
+                processWatchTimer.Dispose();
+                processWatchTimer = null;
+            }
             if (monitorTimer != null)
             {
                 monitorTimer.Dispose();
@@ -1400,6 +1504,136 @@ namespace CodexHighlighter
             return true;
         }
 
+        private sealed class ProcessRecord
+        {
+            internal int ProcessId;
+            internal int ParentProcessId;
+            internal DateTime CreatedUtc;
+            internal string CommandLine;
+            internal string ExecutablePath;
+        }
+
+        private static List<ProcessRecord> QueryProcesses(string imageName)
+        {
+            List<ProcessRecord> records = new List<ProcessRecord>();
+            string query = "SELECT ProcessId, ParentProcessId, CreationDate, CommandLine, ExecutablePath " +
+                "FROM Win32_Process" + (imageName == null ? string.Empty : " WHERE Name = '" + imageName + "'");
+            using (ManagementObjectSearcher searcher = new ManagementObjectSearcher(query))
+            using (ManagementObjectCollection results = searcher.Get())
+            {
+                foreach (ManagementBaseObject item in results)
+                {
+                    using (item)
+                    {
+                        try
+                        {
+                            ProcessRecord record = new ProcessRecord();
+                            record.ProcessId = Convert.ToInt32(item["ProcessId"]);
+                            record.ParentProcessId = Convert.ToInt32(item["ParentProcessId"]);
+                            string created = item["CreationDate"] as string;
+                            record.CreatedUtc = string.IsNullOrEmpty(created)
+                                ? DateTime.MinValue
+                                : ManagementDateTimeConverter.ToDateTime(created).ToUniversalTime();
+                            record.CommandLine = item["CommandLine"] as string ?? string.Empty;
+                            record.ExecutablePath = item["ExecutablePath"] as string ?? string.Empty;
+                            records.Add(record);
+                        }
+                        catch
+                        {
+                        }
+                    }
+                }
+            }
+            return records;
+        }
+
+        // Main (browser) processes of this Codex installation. Chromium child
+        // processes always carry a --type= switch.
+        internal static List<CodexRootInfo> InspectRoots(string executable)
+        {
+            string expected = Path.GetFullPath(executable);
+            List<CodexRootInfo> roots = new List<CodexRootInfo>();
+            foreach (ProcessRecord record in QueryProcesses(Path.GetFileName(expected)))
+            {
+                if (record.CreatedUtc == DateTime.MinValue ||
+                    !string.Equals(record.ExecutablePath, expected, StringComparison.OrdinalIgnoreCase) ||
+                    record.CommandLine.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                CodexRootInfo root = new CodexRootInfo();
+                root.ProcessId = record.ProcessId;
+                root.CreatedUtc = record.CreatedUtc;
+                root.CommandLine = record.CommandLine;
+                roots.Add(root);
+            }
+            return roots;
+        }
+
+        // The only place that may end Codex without its consent: a main process
+        // started moments ago without the debugging port, re-verified here, and
+        // only together with its own descendants.
+        internal static bool TerminateFreshLaunch(string executable, CodexRootInfo candidate)
+        {
+            List<ProcessRecord> all = QueryProcesses(null);
+            ProcessRecord root = all.Find(delegate(ProcessRecord record)
+            {
+                return record.ProcessId == candidate.ProcessId;
+            });
+            if (root == null) return true;
+            if (root.CreatedUtc != candidate.CreatedUtc ||
+                !string.Equals(root.ExecutablePath, Path.GetFullPath(executable), StringComparison.OrdinalIgnoreCase) ||
+                CodexAutoRestart.HasDebugPortArgument(root.CommandLine) ||
+                !CodexAutoRestart.IsFresh(root.CreatedUtc, DateTime.UtcNow))
+            {
+                Log.Write("Fresh-launch restart canceled: process " + candidate.ProcessId + " no longer qualifies");
+                return false;
+            }
+
+            // Descendants created after the root (guards against reused process IDs).
+            List<ProcessRecord> tree = new List<ProcessRecord>();
+            tree.Add(root);
+            for (int index = 0; index < tree.Count; index++)
+            {
+                ProcessRecord parent = tree[index];
+                foreach (ProcessRecord record in all)
+                {
+                    if (record.ParentProcessId == parent.ProcessId && record.CreatedUtc >= root.CreatedUtc &&
+                        !tree.Contains(record)) tree.Add(record);
+                }
+            }
+
+            List<int> ids = new List<int>();
+            for (int index = tree.Count - 1; index >= 0; index--)
+            {
+                ids.Add(tree[index].ProcessId);
+                try
+                {
+                    using (Process process = Process.GetProcessById(tree[index].ProcessId))
+                    {
+                        if (process.StartTime.ToUniversalTime() < root.CreatedUtc.AddSeconds(-1)) continue;
+                        if (!process.HasExited) process.Kill();
+                    }
+                }
+                catch (ArgumentException)
+                {
+                }
+                catch (InvalidOperationException)
+                {
+                }
+                catch (System.ComponentModel.Win32Exception exception)
+                {
+                    Log.Write("Could not end fresh Codex process " + tree[index].ProcessId, exception);
+                }
+            }
+
+            DateTime deadline = DateTime.UtcNow.AddSeconds(8);
+            while (DateTime.UtcNow < deadline)
+            {
+                if (AllExited(ids)) return true;
+                Thread.Sleep(100);
+            }
+            Log.Write("Fresh Codex processes did not exit in time; not relaunching");
+            return false;
+        }
+
         internal static void Launch(string executable, int port)
         {
             string arguments = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + port;
@@ -1417,6 +1651,85 @@ namespace CodexHighlighter
                 if (process.WaitForExit(750) && process.ExitCode != 0)
                     throw new InvalidOperationException("Codex 启动进程退出，退出码：" + process.ExitCode);
             }
+        }
+    }
+
+    // A Codex main (browser) process as seen by Windows.
+    internal sealed class CodexRootInfo
+    {
+        internal int ProcessId;
+        internal DateTime CreatedUtc;
+        internal string CommandLine;
+
+        internal bool HasDebugPort
+        {
+            get { return CodexAutoRestart.HasDebugPortArgument(CommandLine); }
+        }
+    }
+
+    // Opening Codex from its own icon, Start menu entry or login task starts it
+    // without the loopback debugging port that highlighting needs, and the port
+    // cannot be added later. A Codex that was started moments ago has no user
+    // work yet, so it is closed and reopened once with the port.
+    internal static class CodexAutoRestart
+    {
+        internal static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(20);
+        internal static readonly TimeSpan Cooldown = TimeSpan.FromMinutes(2);
+        private const string DisabledMarkerName = "auto-restart-disabled";
+
+        internal static string DisabledMarker
+        {
+            get { return Path.Combine(AppPaths.Root, DisabledMarkerName); }
+        }
+
+        internal static bool Enabled
+        {
+            get { return !File.Exists(DisabledMarker); }
+            set
+            {
+                AppPaths.Ensure();
+                if (value)
+                {
+                    if (File.Exists(DisabledMarker)) File.Delete(DisabledMarker);
+                }
+                else
+                {
+                    File.WriteAllText(DisabledMarker, "Remove this file to re-enable automatic highlighting.",
+                        Encoding.UTF8);
+                }
+            }
+        }
+
+        internal static bool HasDebugPortArgument(string commandLine)
+        {
+            return (commandLine ?? string.Empty).IndexOf("--remote-debugging-port=",
+                StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        internal static bool IsFresh(DateTime createdUtc, DateTime nowUtc)
+        {
+            TimeSpan age = nowUtc - createdUtc;
+            return age >= TimeSpan.FromSeconds(-2) && age <= MaxAge;
+        }
+
+        // The oldest root is the running instance; later roots are short-lived
+        // hand-off processes from another click. Restart only when that instance
+        // itself is fresh and no root carries the debugging port.
+        internal static CodexRootInfo ChooseRestartCandidate(IList<CodexRootInfo> roots, DateTime nowUtc)
+        {
+            if (roots == null || roots.Count == 0) return null;
+            CodexRootInfo oldest = null;
+            foreach (CodexRootInfo root in roots)
+            {
+                if (root.HasDebugPort) return null;
+                if (oldest == null || root.CreatedUtc < oldest.CreatedUtc) oldest = root;
+            }
+            return IsFresh(oldest.CreatedUtc, nowUtc) ? oldest : null;
+        }
+
+        internal static bool CooldownElapsed(DateTime lastRestartUtc, DateTime nowUtc)
+        {
+            return lastRestartUtc == DateTime.MinValue || nowUtc - lastRestartUtc >= Cooldown;
         }
     }
 

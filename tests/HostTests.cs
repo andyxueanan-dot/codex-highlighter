@@ -62,6 +62,64 @@ namespace CodexHighlighter
                 markdown.Split(new[] { "\n## " }, StringSplitOptions.None).Length != 3)
                 throw new Exception("Unexpected Markdown export:\n" + markdown);
             Console.WriteLine("PASS note editing, field preservation, Markdown export");
+
+            RunAutoRestartTests();
+        }
+
+        private static CodexRootInfo Root(int id, DateTime created, string commandLine)
+        {
+            CodexRootInfo root = new CodexRootInfo();
+            root.ProcessId = id;
+            root.CreatedUtc = created;
+            root.CommandLine = commandLine;
+            return root;
+        }
+
+        private static void RunAutoRestartTests()
+        {
+            const string plain = "\"C:\\Program Files\\WindowsApps\\OpenAI.Codex\\app\\ChatGPT.exe\"";
+            const string ported = plain + " --remote-debugging-address=127.0.0.1 --remote-debugging-port=9460";
+            DateTime now = new DateTime(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
+
+            if (CodexAutoRestart.HasDebugPortArgument(plain) || !CodexAutoRestart.HasDebugPortArgument(ported) ||
+                CodexAutoRestart.HasDebugPortArgument(null))
+                throw new Exception("Debug port argument detection is wrong");
+            if (!CodexAutoRestart.IsFresh(now.AddSeconds(-5), now) ||
+                CodexAutoRestart.IsFresh(now.AddSeconds(-21), now) ||
+                CodexAutoRestart.IsFresh(now.AddSeconds(30), now))
+                throw new Exception("Fresh-launch window is wrong");
+
+            // Just opened from the official icon: restart it.
+            CodexRootInfo chosen = CodexAutoRestart.ChooseRestartCandidate(
+                new List<CodexRootInfo> { Root(10, now.AddSeconds(-3), plain) }, now);
+            if (chosen == null || chosen.ProcessId != 10)
+                throw new Exception("A fresh launch without the port was not chosen");
+            // Already running with highlighting; a second click only hands off.
+            if (CodexAutoRestart.ChooseRestartCandidate(new List<CodexRootInfo>
+                { Root(10, now.AddMinutes(-30), ported), Root(11, now.AddSeconds(-1), plain) }, now) != null)
+                throw new Exception("A hand-off process next to a highlighted instance was chosen");
+            // Long-running window opened earlier: never close it.
+            if (CodexAutoRestart.ChooseRestartCandidate(new List<CodexRootInfo>
+                { Root(10, now.AddMinutes(-30), plain), Root(11, now.AddSeconds(-1), plain) }, now) != null)
+                throw new Exception("A window that has been in use was chosen");
+            if (CodexAutoRestart.ChooseRestartCandidate(new List<CodexRootInfo>
+                { Root(10, now.AddSeconds(-40), plain) }, now) != null)
+                throw new Exception("An instance older than the fresh window was chosen");
+            if (CodexAutoRestart.ChooseRestartCandidate(new List<CodexRootInfo>(), now) != null)
+                throw new Exception("An empty process list produced a candidate");
+
+            if (!CodexAutoRestart.CooldownElapsed(DateTime.MinValue, now) ||
+                CodexAutoRestart.CooldownElapsed(now.AddSeconds(-30), now) ||
+                !CodexAutoRestart.CooldownElapsed(now.AddMinutes(-3), now))
+                throw new Exception("Restart cooldown is wrong");
+
+            if (!CodexAutoRestart.Enabled) throw new Exception("Automatic enable must default to on");
+            CodexAutoRestart.Enabled = false;
+            bool off = !CodexAutoRestart.Enabled && File.Exists(CodexAutoRestart.DisabledMarker);
+            CodexAutoRestart.Enabled = true;
+            if (!off || !CodexAutoRestart.Enabled || File.Exists(CodexAutoRestart.DisabledMarker))
+                throw new Exception("Automatic enable switch did not persist");
+            Console.WriteLine("PASS fresh-launch restart selection, cooldown, opt-out switch");
         }
     }
 }

@@ -3,6 +3,8 @@
     [switch]$NoStart,
     [switch]$NoShortcut,
     [switch]$NoStartup,
+    [switch]$DesktopShortcut,
+    # Kept for older instructions; the desktop shortcut is now opt-in.
     [switch]$NoDesktopShortcut,
     [string]$ProgramsDirectory = [Environment]::GetFolderPath('Programs'),
     [string]$StartupDirectory = [Environment]::GetFolderPath('Startup'),
@@ -127,11 +129,15 @@ if (-not $NoShortcut) {
         -Arguments '--open-codex'
 }
 
-if (-not $NoDesktopShortcut) {
+# The helper now enables highlighting when Codex is opened from its own icon,
+# so the extra desktop icon is only created on request (and removed otherwise).
+$desktopLaunchShortcut = Join-Path $DesktopDirectory 'Codex（带高亮）.lnk'
+if ($DesktopShortcut -and -not $NoDesktopShortcut) {
     New-Item -ItemType Directory -Path $DesktopDirectory -Force | Out-Null
-    New-CodexHighlighterShortcut `
-        -Path (Join-Path $DesktopDirectory 'Codex（带高亮）.lnk') `
-        -Arguments '--open-codex'
+    New-CodexHighlighterShortcut -Path $desktopLaunchShortcut -Arguments '--open-codex'
+}
+elseif (Test-Path -LiteralPath $desktopLaunchShortcut) {
+    Remove-Item -LiteralPath $desktopLaunchShortcut -Force
 }
 
 if (-not $NoStartup) {
@@ -144,7 +150,8 @@ if (-not $NoStartup) {
 Write-Output "Installed Codex Highlighter to: $targetExecutable"
 Write-Output "Saved highlights remain in: $(Join-Path $resolvedInstallRoot 'highlights.json')"
 if (-not $NoStartup) { Write-Output 'Enabled current-user startup recovery.' }
-if (-not $NoDesktopShortcut) { Write-Output "Launch shortcut: $(Join-Path $DesktopDirectory 'Codex（带高亮）.lnk')" }
+Write-Output 'Open Codex as usual; highlighting turns on automatically.'
+if ($DesktopShortcut -and -not $NoDesktopShortcut) { Write-Output "Launch shortcut: $desktopLaunchShortcut" }
 
 if (-not $NoStart) {
     Start-CodexHighlighterDetached

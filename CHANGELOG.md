@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0 - 2026-12-04
+
+- Open Codex from any entry point (its own Start menu item, taskbar pin or desktop icon) and highlighting turns on: when the tray app sees a Codex instance that started within the last 20 seconds without the debugging port, it ends that fresh instance once and reopens it with the port. Windows already in use are never touched, a two-minute cooldown prevents loops, and a tray switch turns the behavior off.
+- Notice new Codex processes within about a second instead of waiting for the next monitor pass.
+- Stop creating the desktop "Codex（带高亮）" shortcut by default and remove the one created by earlier versions; pass `-DesktopShortcut` to keep it. The Start menu entry remains.
+- Rewrite both READMEs for people using the tool and move technical details to `docs/INTERNALS.md`.
+- Extend the process-safety checks and add unit tests for the fresh-launch rules.
+
 ## 1.3.0 - 2026-12-04
 
 - Add notes to highlights: a pencil button in the hover bar opens an inline editor (Ctrl+Enter saves, Esc cancels), and the data manager can edit notes too. Notes are capped at 2,000 characters, included in search, and kept through JSON import/export.

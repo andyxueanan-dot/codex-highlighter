@@ -31,6 +31,7 @@ $compilerArguments = @(
     '/reference:System.Core.dll'
     '/reference:System.Drawing.dll'
     '/reference:System.Web.Extensions.dll'
+    '/reference:System.Management.dll'
     '/reference:System.Windows.Forms.dll'
     "/resource:$scriptFile,CodexHighlighter.highlighter.js"
     $sourceFiles
