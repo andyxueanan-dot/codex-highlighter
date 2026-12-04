@@ -10,7 +10,7 @@
 
 <p align="center">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.2.13-ffca28">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.3.0-ffca28">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-2ea44f">
 </p>
 
@@ -20,7 +20,7 @@ Codex Highlighter 为 Windows 版 Codex 桌面应用增加一个功能：在聊�
 
 它不包含翻译、解释、总结、AI 提示词或全局屏幕标记。
 
-托盘菜单提供原生数据管理窗口，可以搜索、删除、清空、导入和导出高亮记录。
+托盘菜单提供原生数据管理窗口，可以搜索、写笔记、定位原文、删除、清空，以及导入/导出高亮记录（JSON 或 Markdown）。
 
 目前支持普通聊天正文、侧边对话、纯文本框、代码块、KaTeX 数学公式，以及原生表格、ARIA 网格和 CSS `div/grid` 表格；重复内容会按原公式或表格位置恢复。
 
@@ -63,13 +63,15 @@ cd codex-highlighter
 1. 运行启动入口；Codex 关闭时会直接带高亮启动，已打开时会复用当前窗口。
 2. 在 Codex 主对话或右侧对话中选中文字。
 3. 在选区下方选择黄、绿、青、粉、紫任一颜色。
-4. 鼠标悬停高亮文字，点击垃圾桶即可删除。
+4. 鼠标悬停高亮文字，点击垃圾桶即可删除；点击铅笔可以写笔记（`Ctrl+Enter` 保存，`Esc` 取消）。有笔记的高亮，铅笔上会有小圆点，悬停即可看到笔记内容。
 
 重新框选已有高亮时，也可以直接改色或点击垃圾桶删除。
 
 也可以在选中文字后按 `Ctrl+Shift+H` 添加或取消高亮。
 
-右键黄色托盘图标并选择“管理高亮数据”，可以搜索记录、删除选中、清空全部以及导入/导出 JSON 备份。
+右键托盘图标并选择“管理高亮数据”，可以搜索记录和笔记、编辑笔记、删除选中、清空全部、导出 Markdown，以及导入/导出 JSON 备份。双击一行（或点“定位原文”）会让 Codex 滚动到这条高亮并闪烁提示。只能定位 Codex 当前打开的对话：Codex 没有向页面提供稳定的对话地址，请先打开对应对话。
+
+托盘图标在高亮生效时为黄色，未生效时为灰色。如果 Codex 运行超过 1 分钟仍没有高亮连接（例如从官方原图标打开），托盘会弹出一次提示，告诉你如何改用带高亮的入口重新打开。
 
 安装器还会创建当前用户的开机启动快捷方式。Windows 登录时只启动托盘监控，不会主动弹出 Codex。Codex 仍带有高亮器的本机调试端口时会自动重连；如果端口不存在，则等待你从托盘明确操作。
 
@@ -129,10 +131,13 @@ dist\CodexHighlighter.exe
 完整自动测试：
 
 ```powershell
+npm ci
 .\tests\run-tests.ps1
 ```
 
-测试覆盖 JavaScript 语法、嵌入资源、数据格式、Codex 安装定位、本机端口，以及真实 Chromium 中的主/侧对话选区、五色高亮、原生菜单避让、DOM 重建后重新锚定、相邻选区、改色和悬停删除。
+测试覆盖 JavaScript 语法、嵌入资源、数据格式、Codex 安装定位、本机端口，以及真实 Chromium 中的主/侧对话选区、五色高亮、原生菜单避让、DOM 重建后重新锚定、相邻选区、改色、悬停删除、笔记编辑和定位原文。
+
+浏览器测试需要 Node.js、`package.json` 中固定版本的 Playwright，以及 Chrome 或 Edge。没有运行 Codex 时加 `-SkipCodexCheck`（或直接 `npm test`）。测试使用临时数据目录，不会读写你的高亮数据和日志。每次推送到 `main` 和每个 Pull Request 都会在 GitHub Actions 的 Windows PowerShell 5.1 下跑同一套测试。
 
 ## 删除
 

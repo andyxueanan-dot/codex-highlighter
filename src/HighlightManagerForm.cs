@@ -10,6 +10,7 @@ namespace CodexHighlighter
 {
     internal sealed class HighlightManagerForm : Form
     {
+        internal const int MaxNoteLength = 2000;
         private readonly HighlighterHost host;
         private readonly DataGridView grid;
         private readonly TextBox searchBox;
@@ -22,8 +23,8 @@ namespace CodexHighlighter
             Text = "Codex Highlighter · 高亮数据管理";
             Icon = SystemIcons.Information;
             StartPosition = FormStartPosition.CenterScreen;
-            Size = new Size(1000, 650);
-            MinimumSize = new Size(760, 460);
+            Size = new Size(1180, 680);
+            MinimumSize = new Size(900, 460);
             Font = new Font("Segoe UI", 9F);
 
             FlowLayoutPanel toolbar = new FlowLayoutPanel();
@@ -39,14 +40,17 @@ namespace CodexHighlighter
             toolbar.Controls.Add(searchLabel);
 
             searchBox = new TextBox();
-            searchBox.Width = 250;
+            searchBox.Width = 200;
             searchBox.Margin = new Padding(0, 3, 10, 0);
             searchBox.TextChanged += delegate { ApplyFilter(); };
             toolbar.Controls.Add(searchBox);
 
             toolbar.Controls.Add(CreateButton("刷新", OnRefresh));
+            toolbar.Controls.Add(CreateButton("定位原文", OnReveal));
+            toolbar.Controls.Add(CreateButton("编辑笔记", OnEditNote));
             toolbar.Controls.Add(CreateButton("删除选中", OnDeleteSelected));
             toolbar.Controls.Add(CreateButton("清空全部", OnClearAll));
+            toolbar.Controls.Add(CreateButton("导出 Markdown", OnExportMarkdown));
             toolbar.Controls.Add(CreateButton("导出 JSON", OnExport));
             toolbar.Controls.Add(CreateButton("导入 JSON", OnImport));
 
@@ -72,6 +76,10 @@ namespace CodexHighlighter
             grid.RowTemplate.Height = 34;
             grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             grid.CellFormatting += OnCellFormatting;
+            grid.CellDoubleClick += delegate(object sender, DataGridViewCellEventArgs eventArgs)
+            {
+                if (eventArgs.RowIndex >= 0) RevealSelected();
+            };
 
             DataGridViewTextBoxColumn idColumn = new DataGridViewTextBoxColumn();
             idColumn.Name = "Id";
@@ -91,6 +99,12 @@ namespace CodexHighlighter
             quoteColumn.MinimumWidth = 260;
             grid.Columns.Add(quoteColumn);
 
+            DataGridViewTextBoxColumn noteColumn = new DataGridViewTextBoxColumn();
+            noteColumn.Name = "Note";
+            noteColumn.HeaderText = "笔记";
+            noteColumn.Width = 220;
+            grid.Columns.Add(noteColumn);
+
             DataGridViewTextBoxColumn contextColumn = new DataGridViewTextBoxColumn();
             contextColumn.Name = "Context";
             contextColumn.HeaderText = "页面上下文";
@@ -108,7 +122,7 @@ namespace CodexHighlighter
             hint.Height = 34;
             hint.Padding = new Padding(12, 8, 0, 0);
             hint.ForeColor = Color.DimGray;
-            hint.Text = "提示：删除或导入后，Codex 页面会在约 2 秒内同步。导入前建议先导出备份。";
+            hint.Text = "提示：双击一行可定位到 Codex 当前对话中的原文；修改后 Codex 页面约 2 秒内同步。导入前建议先导出备份。";
 
             Controls.Add(grid);
             Controls.Add(hint);
@@ -142,6 +156,7 @@ namespace CodexHighlighter
                     item.Color = NormalizeColor(StringValue(value, "color"));
                     item.Quote = CleanText(StringValue(value, "exact"));
                     item.Context = CleanText(StringValue(value, "contextKey"));
+                    item.Note = CleanText(StringValue(value, "note"));
                     item.Created = CreatedTime(value);
                     if (item.Id.Length > 0 && item.Quote.Length > 0) allItems.Add(item);
                 }
@@ -166,6 +181,7 @@ namespace CodexHighlighter
             {
                 if (query.Length > 0 &&
                     item.Quote.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) < 0 &&
+                    item.Note.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) < 0 &&
                     item.Context.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     continue;
@@ -174,6 +190,7 @@ namespace CodexHighlighter
                     item.Id,
                     ColorLabel(item.Color),
                     item.Quote,
+                    item.Note,
                     item.Context,
                     item.Created == DateTime.MinValue
                         ? string.Empty
@@ -185,6 +202,124 @@ namespace CodexHighlighter
         private void OnRefresh(object sender, EventArgs eventArgs)
         {
             RefreshData();
+        }
+
+        private string SingleSelectedId(string action)
+        {
+            HashSet<string> ids = SelectedIds();
+            if (ids.Count == 1)
+            {
+                foreach (string id in ids) return id;
+            }
+            MessageBox.Show(this, "请选择一条高亮再" + action + "。", Text,
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return null;
+        }
+
+        private void OnReveal(object sender, EventArgs eventArgs)
+        {
+            RevealSelected();
+        }
+
+        private void RevealSelected()
+        {
+            string id = SingleSelectedId("定位");
+            if (id == null) return;
+            try
+            {
+                switch (host.RevealHighlight(id))
+                {
+                    case RevealResult.Revealed:
+                        return;
+                    case RevealResult.NotConnected:
+                        MessageBox.Show(this, "高亮器当前没有连接到 Codex。\r\n\r\n" +
+                            "请退出 Codex，再从“Codex（带高亮）”打开后重试。", Text,
+                            MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    case RevealResult.NotInView:
+                        MessageBox.Show(this, "这条高亮不在 Codex 当前显示的内容里。\r\n\r\n" +
+                            "请先在 Codex 中打开它所在的对话（必要时滚动到附近），再点“定位原文”。",
+                            Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    default:
+                        MessageBox.Show(this, "Codex 页面中还没有这条高亮（可能刚修改，尚未同步）。请稍后重试。",
+                            Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                }
+            }
+            catch (Exception exception)
+            {
+                ShowActionError("定位失败", exception);
+            }
+        }
+
+        private void OnEditNote(object sender, EventArgs eventArgs)
+        {
+            string id = SingleSelectedId("编辑笔记");
+            if (id == null) return;
+            try
+            {
+                string current = host.ReadHighlightData();
+                Dictionary<string, object> record = FindHighlight(current, id);
+                if (record == null)
+                {
+                    RefreshData();
+                    return;
+                }
+                string quote = CleanText(StringValue(record, "exact"));
+                string note;
+                if (!NoteEditorDialog.Edit(this, quote, StringValue(record, "note"), out note)) return;
+                host.ReplaceHighlightData(BuildDocumentWithNote(host.ReadHighlightData(), id, note));
+                RefreshData();
+            }
+            catch (Exception exception)
+            {
+                ShowActionError("保存笔记失败", exception);
+            }
+        }
+
+        private void OnExportMarkdown(object sender, EventArgs eventArgs)
+        {
+            try
+            {
+                object[] highlights = GetHighlights(host.ReadHighlightData(), false);
+                HashSet<string> selected = SelectedIds();
+                bool onlySelected = false;
+                if (selected.Count > 1)
+                {
+                    DialogResult choice = MessageBox.Show(this,
+                        "只导出选中的 " + selected.Count + " 条吗？\r\n\r\n选“否”导出全部 " +
+                        highlights.Length + " 条。", Text, MessageBoxButtons.YesNoCancel,
+                        MessageBoxIcon.Question);
+                    if (choice == DialogResult.Cancel) return;
+                    onlySelected = choice == DialogResult.Yes;
+                }
+                if (onlySelected)
+                {
+                    List<object> filtered = new List<object>();
+                    foreach (object raw in highlights)
+                    {
+                        Dictionary<string, object> value = raw as Dictionary<string, object>;
+                        if (value != null && selected.Contains(StringValue(value, "id"))) filtered.Add(value);
+                    }
+                    highlights = filtered.ToArray();
+                }
+                using (SaveFileDialog dialog = new SaveFileDialog())
+                {
+                    dialog.Title = "导出 Codex 高亮为 Markdown";
+                    dialog.Filter = "Markdown 文件 (*.md)|*.md|所有文件 (*.*)|*.*";
+                    dialog.FileName = "codex-highlights-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".md";
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                    File.WriteAllText(dialog.FileName, BuildMarkdown(highlights, DateTime.Now),
+                        new UTF8Encoding(false));
+                    MessageBox.Show(this, "已导出 " + highlights.Length + " 条到：\r\n" + dialog.FileName,
+                        Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+            catch (Exception exception)
+            {
+                ShowActionError("导出 Markdown 失败", exception);
+            }
         }
 
         private void OnDeleteSelected(object sender, EventArgs eventArgs)
@@ -352,6 +487,95 @@ namespace CodexHighlighter
             return valid.ToArray();
         }
 
+        internal static Dictionary<string, object> FindHighlight(string json, string id)
+        {
+            foreach (object raw in GetHighlights(json, false))
+            {
+                Dictionary<string, object> value = raw as Dictionary<string, object>;
+                if (value != null && StringValue(value, "id") == id) return value;
+            }
+            return null;
+        }
+
+        internal static string NormalizeNote(string note)
+        {
+            string value = (note ?? string.Empty).Replace("\r\n", "\n").Replace("\r", "\n");
+            if (value.Length > MaxNoteLength) value = value.Substring(0, MaxNoteLength);
+            return value.Trim().Length == 0 ? string.Empty : value;
+        }
+
+        internal static string BuildDocumentWithNote(string current, string id, string note)
+        {
+            object[] highlights = GetHighlights(current, false);
+            bool found = false;
+            foreach (object raw in highlights)
+            {
+                Dictionary<string, object> value = raw as Dictionary<string, object>;
+                if (value == null || StringValue(value, "id") != id) continue;
+                string normalized = NormalizeNote(note);
+                if (normalized.Length > 0) value["note"] = normalized;
+                else value.Remove("note");
+                found = true;
+            }
+            if (!found) throw new InvalidDataException("这条高亮已不存在，可能刚被删除。");
+            return BuildUpdatedDocument(current, highlights);
+        }
+
+        internal static string BuildMarkdown(object[] highlights, DateTime exportedAt)
+        {
+            List<Dictionary<string, object>> records = new List<Dictionary<string, object>>();
+            foreach (object raw in highlights ?? new object[0])
+            {
+                Dictionary<string, object> value = raw as Dictionary<string, object>;
+                if (value != null && StringValue(value, "exact").Trim().Length > 0) records.Add(value);
+            }
+            // Oldest first reads in the order the notes were taken.
+            records.Sort(delegate(Dictionary<string, object> left, Dictionary<string, object> right)
+            {
+                return CreatedTime(left).CompareTo(CreatedTime(right));
+            });
+
+            StringBuilder markdown = new StringBuilder();
+            markdown.Append("# Codex 高亮导出\n\n");
+            markdown.Append("导出时间：").Append(exportedAt.ToString("yyyy-MM-dd HH:mm"))
+                .Append(" · 共 ").Append(records.Count).Append(" 条\n");
+            string currentDay = null;
+            foreach (Dictionary<string, object> record in records)
+            {
+                DateTime created = CreatedTime(record);
+                string day = created == DateTime.MinValue ? "日期未知" : created.ToString("yyyy-MM-dd");
+                if (day != currentDay)
+                {
+                    markdown.Append("\n## ").Append(day).Append("\n");
+                    currentDay = day;
+                }
+                markdown.Append('\n');
+                foreach (string line in SplitLines(StringValue(record, "exact").Trim()))
+                {
+                    markdown.Append(line.Length == 0 ? ">" : "> " + line).Append('\n');
+                }
+                markdown.Append("\n- 颜色：").Append(ColorLabel(StringValue(record, "color")));
+                if (created != DateTime.MinValue) markdown.Append(" · ").Append(created.ToString("HH:mm"));
+                markdown.Append('\n');
+                string note = NormalizeNote(StringValue(record, "note"));
+                if (note.Length > 0)
+                {
+                    string[] lines = SplitLines(note.Trim());
+                    markdown.Append("- 笔记：").Append(lines[0]).Append('\n');
+                    for (int index = 1; index < lines.Length; index++)
+                    {
+                        markdown.Append("  ").Append(lines[index]).Append('\n');
+                    }
+                }
+            }
+            return markdown.ToString();
+        }
+
+        private static string[] SplitLines(string value)
+        {
+            return (value ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        }
+
         internal static string BuildUpdatedDocument(string current, object[] highlights)
         {
             DataStamp stamp = HighlightDataStore.Stamp(current);
@@ -443,7 +667,83 @@ namespace CodexHighlighter
             internal string Color;
             internal string Quote;
             internal string Context;
+            internal string Note;
             internal DateTime Created;
+        }
+    }
+
+    internal sealed class NoteEditorDialog : Form
+    {
+        private readonly TextBox noteBox;
+
+        private NoteEditorDialog(string quote, string note)
+        {
+            Text = "编辑高亮笔记";
+            Icon = SystemIcons.Information;
+            StartPosition = FormStartPosition.CenterParent;
+            Size = new Size(560, 380);
+            MinimumSize = new Size(420, 300);
+            Font = new Font("Segoe UI", 9F);
+            ShowInTaskbar = false;
+            MinimizeBox = false;
+            MaximizeBox = false;
+
+            Label quoteLabel = new Label();
+            quoteLabel.Dock = DockStyle.Top;
+            quoteLabel.Height = 64;
+            quoteLabel.Padding = new Padding(12, 10, 12, 4);
+            quoteLabel.ForeColor = Color.DimGray;
+            quoteLabel.AutoEllipsis = true;
+            quoteLabel.Text = "高亮文字：" + quote;
+
+            noteBox = new TextBox();
+            noteBox.Dock = DockStyle.Fill;
+            noteBox.Multiline = true;
+            noteBox.AcceptsReturn = true;
+            noteBox.ScrollBars = ScrollBars.Vertical;
+            noteBox.MaxLength = HighlightManagerForm.MaxNoteLength;
+            noteBox.Text = (note ?? string.Empty).Replace("\r\n", "\n").Replace("\n", "\r\n");
+
+            Panel content = new Panel();
+            content.Dock = DockStyle.Fill;
+            content.Padding = new Padding(12, 0, 12, 0);
+            content.Controls.Add(noteBox);
+
+            FlowLayoutPanel buttons = new FlowLayoutPanel();
+            buttons.Dock = DockStyle.Bottom;
+            buttons.Height = 46;
+            buttons.FlowDirection = FlowDirection.RightToLeft;
+            buttons.Padding = new Padding(10, 8, 10, 6);
+            Button cancel = new Button();
+            cancel.Text = "取消";
+            cancel.DialogResult = DialogResult.Cancel;
+            cancel.AutoSize = true;
+            Button save = new Button();
+            save.Text = "保存";
+            save.DialogResult = DialogResult.OK;
+            save.AutoSize = true;
+            buttons.Controls.Add(cancel);
+            buttons.Controls.Add(save);
+            CancelButton = cancel;
+
+            Controls.Add(content);
+            Controls.Add(buttons);
+            Controls.Add(quoteLabel);
+            Shown += delegate
+            {
+                noteBox.Focus();
+                noteBox.SelectionStart = noteBox.TextLength;
+            };
+        }
+
+        internal static bool Edit(IWin32Window owner, string quote, string note, out string result)
+        {
+            using (NoteEditorDialog dialog = new NoteEditorDialog(quote, note))
+            {
+                bool saved = dialog.ShowDialog(owner) == DialogResult.OK;
+                result = saved ? HighlightManagerForm.NormalizeNote(dialog.noteBox.Text) : null;
+                return saved;
+            }
         }
     }
 }

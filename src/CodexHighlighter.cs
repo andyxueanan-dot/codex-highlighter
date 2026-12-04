@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Codex Highlighter")]
 [assembly: AssemblyDescription("Persistent yellow text highlighting for the Codex desktop transcript")]
 [assembly: AssemblyProduct("Codex Highlighter")]
-[assembly: AssemblyVersion("1.2.13.0")]
-[assembly: AssemblyFileVersion("1.2.13.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace CodexHighlighter
 {
@@ -433,7 +433,7 @@ namespace CodexHighlighter
 
     internal sealed class HighlighterHost : IDisposable
     {
-        private const string Version = "1.2.13";
+        private const string Version = "1.3.0";
         private const int DefaultPort = 9460;
         private const int HealthyMonitorInterval = 15000;
         private const int DisconnectedMonitorInterval = 5000;
@@ -1041,6 +1041,39 @@ namespace CodexHighlighter
             return store.Load();
         }
 
+        // Scrolls the live Codex transcript to a highlight and flashes it.
+        // Only works for highlights in the conversation currently on screen.
+        internal RevealResult RevealHighlight(string id)
+        {
+            ThrowIfDisposed();
+            if (port <= 0 || !cdp.EndpointReady(port)) return RevealResult.NotConnected;
+            string expression = "window.__CODEX_HIGHLIGHTER__?.reveal?.(" +
+                Json.CreateSerializer().Serialize(id ?? string.Empty) + ") || null";
+            bool exists = false;
+            foreach (CdpTarget target in cdp.GetTargets(port))
+            {
+                if (!IsMainRendererTarget(target)) continue;
+                Dictionary<string, object> result = cdp.Evaluate(target, expression)
+                    as Dictionary<string, object>;
+                if (result == null) continue;
+                if (result.ContainsKey("found") && Convert.ToBoolean(result["found"]))
+                {
+                    try
+                    {
+                        string executable = CodexInstallLocator.FindFromRunningProcess();
+                        if (executable != null) CodexProcessManager.Focus(executable);
+                    }
+                    catch (Exception exception)
+                    {
+                        Log.Write("Could not focus Codex after revealing a highlight", exception);
+                    }
+                    return RevealResult.Revealed;
+                }
+                if (result.ContainsKey("exists") && Convert.ToBoolean(result["exists"])) exists = true;
+            }
+            return exists ? RevealResult.NotInView : RevealResult.Missing;
+        }
+
         internal void ReplaceHighlightData(string value)
         {
             ThrowIfDisposed();
@@ -1089,6 +1122,14 @@ namespace CodexHighlighter
             }
             SetStatus("已退出", false, false);
         }
+    }
+
+    internal enum RevealResult
+    {
+        Revealed,
+        NotInView,
+        Missing,
+        NotConnected
     }
 
     internal static class CodexInstallLocator

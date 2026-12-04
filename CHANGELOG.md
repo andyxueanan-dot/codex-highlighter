@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0 - 2026-12-04
+
+- Add notes to highlights: a pencil button in the hover bar opens an inline editor (Ctrl+Enter saves, Esc cancels), and the data manager can edit notes too. Notes are capped at 2,000 characters, included in search, and kept through JSON import/export.
+- Isolate the inline note editor from page keyboard shortcuts so typing never reaches Codex's own handlers.
+- Add "定位原文" (Locate) to the data manager: double-click a record to scroll the current Codex conversation to it and flash it briefly.
+- Export all or selected highlights, with notes, as Markdown grouped by day.
+- Show a grey tray icon whenever highlighting is not active, and one notification when Codex runs for a minute without a highlighting connection.
+- Log one stack trace per connection outage, then single-line summaries at 10, 100 and hourly, plus a reconnect line, so long outages no longer flood the log.
+- Let tests use a temporary data directory through `CODEX_HIGHLIGHTER_HOME`; the suite no longer writes to the user's real log.
+- Add `package.json` with a pinned Playwright dev dependency and a GitHub Actions workflow that runs the full suite in Windows PowerShell 5.1.
+
 ## 1.2.13 - 2026-09-28
 
 - Cache unchanged text-scope records and invalidate affected owners after text, structure, or identity changes.

@@ -10,7 +10,7 @@ English | [简体中文](README.zh-CN.md)
 
 <p align="center">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.2.13-ffca28">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.3.0-ffca28">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-2ea44f">
 </p>
 
@@ -28,9 +28,12 @@ It does not add translation, summarization, AI prompts, or a system-wide screen 
 | Main + side chat | Works across the primary transcript and secondary conversation panels. |
 | Persistent anchors | Re-finds highlighted text after React updates, scrolling, and app restarts. |
 | Hover delete | Move the pointer over a highlight and remove it without selecting it again. |
+| Notes | Attach a note to any highlight from its hover bar or the data manager. |
+| Jump back | Double-click a record in the data manager to scroll Codex to it and flash it. |
+| Markdown export | Export all or selected highlights, with their notes, as a Markdown file. |
 | Native-menu avoidance | Places the palette away from Codex's own selection actions. |
 | Local-first | Stores highlight records on your device; no project server is involved. |
-| Data manager | Search, delete, clear, import, and export highlights from the tray menu. |
+| Data manager | Search, annotate, delete, clear, import, and export highlights from the tray menu. |
 | Performance-aware | Incremental revision sync, indexed anchors, local observers, and idle-time re-anchoring. |
 | Literal text support | Highlights plain-text cards and syntax-highlighted code spanning multiple DOM nodes. |
 | Table support | Highlights native tables, ARIA grids, and CSS grid/div tables. |
@@ -75,13 +78,15 @@ cd codex-highlighter
 1. Run the launcher. It starts Codex with highlighting if closed, or reuses the existing window.
 2. Select text in the main transcript or side chat.
 3. Choose yellow, green, cyan, pink, or purple.
-4. Hover highlighted text and click the trash button to remove it.
+4. Hover highlighted text and click the trash button to remove it, or the pencil button to add a note (`Ctrl+Enter` saves, `Esc` cancels). Highlights with notes show a dot on the pencil; hover it to read the note.
 
 Selecting an existing highlight also lets you recolor or delete it. The palette prefers a position below the selection and avoids Codex's native selection action menu.
 
 `Ctrl+Shift+H` also toggles the current selection.
 
-Open the yellow tray icon and choose **Manage highlight data** to search records, delete selected rows, clear all data, or import/export JSON backups.
+Open the tray icon and choose **Manage highlight data** to search records and notes, edit a note, delete selected rows, clear all data, export Markdown, or import/export JSON backups. Double-click a row (or choose **定位原文**) to scroll Codex to that highlight. This works for the conversation currently open in Codex: Codex does not expose a stable conversation address to the page, so open the conversation first.
+
+The tray icon is yellow while highlighting is active and grey otherwise. If Codex keeps running without a highlighting connection for a minute (for example, it was opened from the original Codex icon), the tray shows one notification explaining how to reopen it with highlighting.
 
 The installer also creates a current-user startup shortcut. It starts only the tray watcher at sign-in and waits quietly while Codex is closed. It reconnects automatically when Codex still has the highlighter's loopback debugging port; otherwise it waits for an explicit tray action.
 
@@ -122,10 +127,11 @@ dist\CodexHighlighter.exe
 The test suite checks JavaScript syntax, embedded resources, data validation, Codex discovery, loopback ports, and real Chromium behavior for main/side transcript selection, five colors, native-menu avoidance, re-anchoring, adjacent selections, recoloring, and hover deletion.
 
 ```powershell
+npm ci
 .\tests\run-tests.ps1
 ```
 
-The browser test needs Node.js, Playwright, and Chrome or Edge. The native integration self-test expects Codex to be installed and running.
+The browser tests need Node.js, the Playwright version pinned in `package.json`, and Chrome or Edge. The native integration self-test expects Codex to be installed and running; pass `-SkipCodexCheck` (or run `npm test`) to skip it. Tests use a temporary data directory and never touch your saved highlights or log. GitHub Actions runs the same suite in Windows PowerShell 5.1 on every push to `main` and on pull requests.
 
 ## Security
 

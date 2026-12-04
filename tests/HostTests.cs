@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace CodexHighlighter
@@ -28,6 +29,39 @@ namespace CodexHighlighter
             if (!string.Equals(AppPaths.Root, Path.GetFullPath(overridden), StringComparison.OrdinalIgnoreCase))
                 throw new Exception("Data directory override was ignored: " + AppPaths.Root);
             Console.WriteLine("PASS failure log throttling, root-cause summary, isolated data directory");
+
+            // createdAt values fall on different calendar days in every time zone.
+            string document = "{\"version\":1,\"revision\":4,\"updatedAt\":5,\"highlights\":[" +
+                "{\"id\":\"b\",\"exact\":\"second line A\\nsecond line B\",\"color\":\"green\",\"createdAt\":1764600000000}," +
+                "{\"id\":\"a\",\"exact\":\"first quote\",\"color\":\"bogus\",\"createdAt\":1764500000000,\"scopeHash\":\"keep\"}]}";
+            string withNote = HighlightManagerForm.BuildDocumentWithNote(document, "a", "  why it matters\r\nline two  ");
+            DataStamp stamp = HighlightDataStore.Stamp(withNote);
+            if (!stamp.Valid || stamp.Revision != 5 || stamp.Count != 2)
+                throw new Exception("Note update produced an invalid document");
+            Dictionary<string, object> noted = HighlightManagerForm.FindHighlight(withNote, "a");
+            if ((string)noted["note"] != "  why it matters\nline two  " || (string)noted["scopeHash"] != "keep")
+                throw new Exception("Note was not stored verbatim or other anchor fields were lost");
+            string cleared = HighlightManagerForm.BuildDocumentWithNote(withNote, "a", "   ");
+            if (HighlightManagerForm.FindHighlight(cleared, "a").ContainsKey("note"))
+                throw new Exception("Blank note was not removed");
+            if (HighlightManagerForm.NormalizeNote(new string('x', 2500)).Length != HighlightManagerForm.MaxNoteLength)
+                throw new Exception("Note length was not capped");
+            bool rejected = false;
+            try { HighlightManagerForm.BuildDocumentWithNote(document, "missing", "x"); }
+            catch (InvalidDataException) { rejected = true; }
+            if (!rejected) throw new Exception("Note for a missing highlight was accepted");
+
+            string markdown = HighlightManagerForm.BuildMarkdown(
+                HighlightManagerForm.GetHighlights(withNote, false), new DateTime(2026, 12, 4, 23, 30, 0));
+            int first = markdown.IndexOf("> first quote", StringComparison.Ordinal);
+            int second = markdown.IndexOf("> second line A\n> second line B", StringComparison.Ordinal);
+            if (!markdown.StartsWith("# Codex 高亮导出\n\n导出时间：2026-12-04 23:30 · 共 2 条\n", StringComparison.Ordinal) ||
+                first < 0 || second < first ||
+                !markdown.Contains("- 颜色：黄色") || !markdown.Contains("- 颜色：绿色") ||
+                !markdown.Contains("- 笔记：why it matters\n  line two\n") ||
+                markdown.Split(new[] { "\n## " }, StringSplitOptions.None).Length != 3)
+                throw new Exception("Unexpected Markdown export:\n" + markdown);
+            Console.WriteLine("PASS note editing, field preservation, Markdown export");
         }
     }
 }

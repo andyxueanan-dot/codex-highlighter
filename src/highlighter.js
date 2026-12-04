@@ -1,13 +1,24 @@
 (() => {
   "use strict";
 
-  const VERSION = "1.2.13";
+  const VERSION = "1.3.0";
   const STATE_KEY = "__CODEX_HIGHLIGHTER__";
   const STORAGE_KEY = "codex-highlighter:data:v1";
   const STYLE_ID = "codex-highlighter-style";
   const TOOLBAR_HOST_ID = "codex-highlighter-toolbar-host";
   const HOVER_HOST_ID = "codex-highlighter-hover-host";
   const HIGHLIGHT_PREFIX = "codex-study-highlight";
+  const FOCUS_HIGHLIGHT = `${HIGHLIGHT_PREFIX}-focus`;
+  const MAX_NOTE_LENGTH = 2000;
+  const HOVER_BAR_WIDTH = 68;
+  const HOVER_BAR_HEIGHT = 32;
+  const NOTE_EDITOR_WIDTH = 300;
+  const NOTE_EDITOR_HEIGHT = 158;
+  // Keystrokes typed into the note editor must not reach Codex's own shortcuts.
+  const EDITOR_GUARDED_EVENTS = [
+    "keydown", "keyup", "keypress", "beforeinput", "input",
+    "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend",
+  ];
   const COLORS = {
     yellow: { label: "黄色", value: "rgba(255, 235, 59, 0.78)" },
     green: { label: "绿色", value: "rgba(139, 232, 90, 0.72)" },
@@ -59,6 +70,13 @@
   const colorButtons = new Map();
   let hoverHost = null;
   let hoverDeleteButton = null;
+  let hoverNoteButton = null;
+  let hoverBar = null;
+  let noteEditor = null;
+  let noteInput = null;
+  let noteEditingId = null;
+  let hoverAnchorRect = null;
+  let focusTimer = 0;
   let hoverAnchorId = null;
   let hoverHideTimer = 0;
   let hoverMoveTimer = 0;
@@ -289,10 +307,16 @@
     return typeof value === "string" ? value.slice(0, maxLength) : "";
   }
 
+  function sanitizeNote(value) {
+    const note = safeString(value, MAX_NOTE_LENGTH);
+    return note.trim() ? note : "";
+  }
+
   function sanitizeAnchor(value) {
     if (!value || typeof value !== "object") return null;
     const exact = safeString(value.exact, MAX_SELECTION_LENGTH);
     if (!exact.trim()) return null;
+    const note = sanitizeNote(value.note);
     return {
       id:
         safeString(value.id, 128) ||
@@ -315,6 +339,7 @@
       createdAt: Number.isFinite(value.createdAt)
         ? value.createdAt
         : Date.now(),
+      ...(note ? { note } : {}),
     };
   }
 
@@ -979,7 +1004,13 @@
           }
         `,
       )
-      .join("\n");
+      .join("\n") + `
+          ::highlight(${FOCUS_HIGHLIGHT}) {
+            background-color: rgba(255, 152, 0, 0.92);
+            color: inherit;
+            text-decoration: underline 2px rgba(191, 54, 12, 0.9);
+          }
+        `;
     (document.head || document.documentElement).appendChild(style);
   }
 
@@ -1415,9 +1446,12 @@
     return null;
   }
 
-  function hideHoverToolbar() {
+  function hideHoverToolbar(force = false) {
+    // An open note editor stays until it is saved or canceled.
+    if (noteEditingId && !force) return;
     if (hoverHideTimer) clearTimeout(hoverHideTimer);
     hoverHideTimer = 0;
+    if (noteEditingId) setNoteEditorOpen(false);
     if (hoverHost) hoverHost.style.display = "none";
     hoverAnchorId = null;
   }
@@ -1428,12 +1462,18 @@
   }
 
   function showHoverToolbar(id, rect) {
+    if (noteEditingId) return;
     ensureHoverToolbar();
     if (hoverHideTimer) clearTimeout(hoverHideTimer);
     hoverHideTimer = 0;
     hoverAnchorId = id;
+    hoverAnchorRect = rect;
+    const note = data.highlights.find((anchor) => anchor.id === id)?.note || "";
+    hoverNoteButton.classList.toggle("has-note", Boolean(note));
+    hoverNoteButton.title = note ? `笔记：${note}` : "添加笔记";
+    hoverNoteButton.setAttribute("aria-label", note ? "编辑笔记" : "添加笔记");
     hoverHost.style.display = "block";
-    placeFloatingHost(hoverHost, rect, 32, 32, false);
+    placeFloatingHost(hoverHost, rect, HOVER_BAR_WIDTH, HOVER_BAR_HEIGHT, false);
   }
 
   function removeHoveredHighlight() {
@@ -1441,8 +1481,87 @@
     const before = data.highlights.length;
     data.highlights = data.highlights.filter((anchor) => anchor.id !== hoverAnchorId);
     if (data.highlights.length !== before) markChanged();
-    hideHoverToolbar();
+    hideHoverToolbar(true);
     scheduleApply(0);
+  }
+
+  function setNoteEditorOpen(open) {
+    if (!hoverHost) return;
+    hoverBar.style.display = open ? "none" : "flex";
+    noteEditor.style.display = open ? "flex" : "none";
+    hoverHost.style.width = `${open ? NOTE_EDITOR_WIDTH : HOVER_BAR_WIDTH}px`;
+    hoverHost.style.height = `${open ? NOTE_EDITOR_HEIGHT : HOVER_BAR_HEIGHT}px`;
+    if (!open) noteEditingId = null;
+  }
+
+  function openNoteEditor() {
+    const anchor = data.highlights.find((item) => item.id === hoverAnchorId);
+    if (!anchor) return;
+    if (hoverHideTimer) clearTimeout(hoverHideTimer);
+    hoverHideTimer = 0;
+    noteInput.value = anchor.note || "";
+    setNoteEditorOpen(true);
+    noteEditingId = anchor.id;
+    if (hoverAnchorRect) {
+      placeFloatingHost(hoverHost, hoverAnchorRect, NOTE_EDITOR_WIDTH, NOTE_EDITOR_HEIGHT, true);
+    }
+    noteInput.focus();
+    noteInput.setSelectionRange(noteInput.value.length, noteInput.value.length);
+  }
+
+  function setNote(id, value) {
+    const anchor = data.highlights.find((item) => item.id === id);
+    if (!anchor) return false;
+    const note = sanitizeNote(typeof value === "string" ? value : "");
+    if ((anchor.note || "") === note) return true;
+    if (note) anchor.note = note;
+    else delete anchor.note;
+    markChanged();
+    return true;
+  }
+
+  function saveNoteEditor() {
+    if (!noteEditingId) return;
+    setNote(noteEditingId, noteInput.value);
+    hideHoverToolbar(true);
+  }
+
+  function guardNoteEditorEvent(event) {
+    if (!noteEditingId || !hoverHost || !event.composedPath().includes(hoverHost)) return;
+    if (event.type === "keydown") {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        hideHoverToolbar(true);
+      } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        saveNoteEditor();
+      }
+    }
+    // Default text editing still happens; only page shortcuts are skipped.
+    event.stopPropagation();
+  }
+
+  function reveal(id) {
+    const anchor = data.highlights.find((item) => item.id === id);
+    if (!anchor) return { found: false, exists: false };
+    const range = resolvedRanges.get(id);
+    if (!range || !range.startContainer.isConnected || !range.endContainer.isConnected) {
+      return { found: false, exists: true };
+    }
+    elementForNode(range.startContainer)?.scrollIntoView({
+      block: "center",
+      inline: "nearest",
+      behavior: "smooth",
+    });
+    if (supportsHighlights) {
+      ensureStyle();
+      const focus = new Highlight(range);
+      focus.priority = 10;
+      CSS.highlights.set(FOCUS_HIGHLIGHT, focus);
+      clearTimeout(focusTimer);
+      focusTimer = setTimeout(() => CSS.highlights.delete(FOCUS_HIGHLIGHT), 2400);
+    }
+    return { found: true, exists: true };
   }
 
   function ensureHoverToolbar() {
@@ -1451,8 +1570,8 @@
     hoverHost = document.createElement("div");
     hoverHost.id = HOVER_HOST_ID;
     hoverHost.style.cssText =
-      "display:none;position:fixed;z-index:2147483645;width:32px;height:32px;" +
-      "pointer-events:auto;isolation:isolate;";
+      `display:none;position:fixed;z-index:2147483645;width:${HOVER_BAR_WIDTH}px;` +
+      `height:${HOVER_BAR_HEIGHT}px;pointer-events:auto;isolation:isolate;`;
     const shadow = hoverHost.attachShadow({ mode: "open" });
     const style = document.createElement("style");
     style.textContent = `
@@ -1471,6 +1590,35 @@
       }
       button:hover { background: #fff1f0; transform: translateY(-1px); }
       svg { width: 16px; height: 16px; }
+      .bar { display: flex; gap: 4px; flex-direction: row-reverse; }
+      button.note { color: #5f6368; position: relative; }
+      button.note:hover { background: #f1f3f4; }
+      button.note.has-note { color: #b06000; }
+      button.note.has-note::after {
+        content: ""; position: absolute; top: 5px; right: 5px;
+        width: 6px; height: 6px; border-radius: 50%; background: #f29900;
+      }
+      .editor {
+        display: none; flex-direction: column; gap: 8px; box-sizing: border-box;
+        width: 100%; height: 100%; padding: 10px;
+        border: 1px solid rgba(0,0,0,.13); border-radius: 12px;
+        background: #fff; box-shadow: 0 10px 28px rgba(0,0,0,.2);
+        font: 13px/1.4 system-ui, "Segoe UI", "Microsoft YaHei", sans-serif; color: #202124;
+      }
+      textarea {
+        flex: 1; resize: none; box-sizing: border-box; width: 100%;
+        border: 1px solid #dadce0; border-radius: 8px; padding: 6px 8px;
+        font: inherit; color: inherit; background: #fff; outline: none;
+      }
+      textarea:focus { border-color: #f29900; }
+      .actions { display: flex; align-items: center; gap: 6px; }
+      .hint { flex: 1; color: #80868b; font-size: 11px; }
+      .actions button {
+        width: auto; height: 26px; padding: 0 10px; border-radius: 7px;
+        color: #202124; box-shadow: none; font: inherit;
+      }
+      .actions button.save { background: #fbbc04; border-color: #f29900; }
+      .actions button:hover { transform: none; }
     `;
     hoverDeleteButton = document.createElement("button");
     hoverDeleteButton.type = "button";
@@ -1488,11 +1636,66 @@
       event.stopPropagation();
       removeHoveredHighlight();
     });
+    hoverDeleteButton.classList.add("delete");
+    hoverNoteButton = document.createElement("button");
+    hoverNoteButton.type = "button";
+    hoverNoteButton.className = "note";
+    hoverNoteButton.title = "添加笔记";
+    hoverNoteButton.setAttribute("aria-label", "添加笔记");
+    hoverNoteButton.innerHTML = `
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M5 19h4L19 9l-4-4L5 15v4Zm8-12 4 4"
+          stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    `;
+    hoverNoteButton.addEventListener("pointerdown", (event) => event.preventDefault());
+    hoverNoteButton.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openNoteEditor();
+    });
+    // Delete stays first in DOM order; row-reverse shows the note button first.
+    hoverBar = document.createElement("div");
+    hoverBar.className = "bar";
+    hoverBar.append(hoverDeleteButton, hoverNoteButton);
+
+    noteEditor = document.createElement("div");
+    noteEditor.className = "editor";
+    noteInput = document.createElement("textarea");
+    noteInput.maxLength = MAX_NOTE_LENGTH;
+    noteInput.placeholder = "给这处高亮写点笔记…";
+    noteInput.setAttribute("aria-label", "高亮笔记");
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const hint = document.createElement("span");
+    hint.className = "hint";
+    hint.textContent = "Ctrl+Enter 保存 · Esc 取消";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "cancel";
+    cancel.textContent = "取消";
+    cancel.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      hideHoverToolbar(true);
+    });
+    const save = document.createElement("button");
+    save.type = "button";
+    save.className = "save";
+    save.textContent = "保存";
+    save.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      saveNoteEditor();
+    });
+    actions.append(hint, cancel, save);
+    noteEditor.append(noteInput, actions);
+
     hoverHost.addEventListener("pointerenter", () => {
       if (hoverHideTimer) clearTimeout(hoverHideTimer);
     });
     hoverHost.addEventListener("pointerleave", scheduleHideHoverToolbar);
-    shadow.append(style, hoverDeleteButton);
+    shadow.append(style, hoverBar, noteEditor);
     (document.body || document.documentElement).appendChild(hoverHost);
   }
 
@@ -1536,7 +1739,7 @@
 
   function onPointerMove(event) {
     // No selection/layout queries in the high-frequency pointer callback.
-    if (event.buttons || selectionActive || !resolvedRanges.size) return;
+    if (event.buttons || selectionActive || noteEditingId || !resolvedRanges.size) return;
     if (
       toolbarHost?.contains(event.target) ||
       hoverHost?.contains(event.target)
@@ -1765,8 +1968,13 @@
     }
     if (hoverHideTimer) clearTimeout(hoverHideTimer);
     if (hoverMoveTimer) clearTimeout(hoverMoveTimer);
+    clearTimeout(focusTimer);
+    for (const type of EDITOR_GUARDED_EVENTS) {
+      window.removeEventListener(type, guardNoteEditorEvent, true);
+    }
     try {
       CSS.highlights?.delete(HIGHLIGHT_PREFIX);
+      CSS.highlights?.delete(FOCUS_HIGHLIGHT);
       for (const name of Object.keys(COLORS)) {
         CSS.highlights?.delete(`${HIGHLIGHT_PREFIX}-${name}`);
       }
@@ -1786,6 +1994,9 @@
   document.addEventListener("selectionchange", onSelectionChange);
   document.addEventListener("scroll", invalidateHoverGeometry, true);
   window.addEventListener("resize", invalidateHoverGeometry);
+  for (const type of EDITOR_GUARDED_EVENTS) {
+    window.addEventListener(type, guardNoteEditorEvent, true);
+  }
   onSelectionChange();
   refreshSurfaceObservers();
   lastContextKey = contextKey();
@@ -1796,7 +2007,7 @@
       initialFullScan = true;
       scopeCache.clear();
       hideToolbar();
-      hideHoverToolbar();
+      hideHoverToolbar(true);
       scheduleApply(0);
     }
     refreshSurfaceObservers();
@@ -1823,6 +2034,12 @@
     exportRetentionBackup,
     acknowledgeRetentionBackup,
     requestRetention: () => addWithRetention(null),
+    reveal,
+    setNote: (id, note) => {
+      const changed = setNote(id, note);
+      if (changed) scheduleApply(0);
+      return changed;
+    },
   };
   ensure();
   return health();
