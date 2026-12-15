@@ -10,8 +10,10 @@ English | [简体中文](README.zh-CN.md)
 Mark what matters, add a note, and find it again later.</p>
 
 <p align="center">
+  <a href="https://github.com/andyxueanan-dot/codex-highlighter/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/andyxueanan-dot/codex-highlighter?color=ffca28&label=release"></a>
+  <a href="https://github.com/andyxueanan-dot/codex-highlighter/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/andyxueanan-dot/codex-highlighter/total?color=0078D4"></a>
+  <a href="https://github.com/andyxueanan-dot/codex-highlighter/actions/workflows/tests.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/andyxueanan-dot/codex-highlighter/tests.yml?branch=main&label=tests"></a>
   <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.4.1-ffca28">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-2ea44f">
 </p>
 
@@ -44,7 +46,7 @@ Long Codex threads bury the one command, the key decision, or the explanation yo
 
 You need Windows 10 or 11 and the Codex desktop app.
 
-1. Download the latest ZIP from [Releases](https://github.com/andyxueanan-dot/codex-highlighter/releases/latest) and extract it.
+1. Download `codex-highlighter-vX.Y.Z-windows-x64.zip` from the [latest release](https://github.com/andyxueanan-dot/codex-highlighter/releases/latest) and extract it.
 2. Right-click `install.ps1` and choose **Run with PowerShell**. No administrator rights needed.
 3. Quit Codex completely, then open it as usual. A yellow marker icon in the system tray means highlighting is on.
 
@@ -75,6 +77,13 @@ Your highlights are kept when you install a newer version.
 ## Uninstall
 
 Run `uninstall.ps1` from `%LOCALAPPDATA%\CodexHighlighter`. Your highlights stay unless you add `-PurgeData`.
+
+## Help wanted
+
+- **macOS.** Codex Highlighter is Windows-only today. If you use Codex on a Mac, a 2-minute check in [#1](https://github.com/andyxueanan-dot/codex-highlighter/issues/1) decides whether a Mac version can work.
+- **Bug reports and ideas.** Open an [issue](https://github.com/andyxueanan-dot/codex-highlighter/issues/new/choose); include your Codex version if something broke after an update.
+
+If Codex Highlighter saves you a scroll, a ⭐ helps other Codex users find it.
 
 ## For developers
 

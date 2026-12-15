@@ -10,8 +10,10 @@
 划出重点，写下笔记，随时找回来。</p>
 
 <p align="center">
+  <a href="https://github.com/andyxueanan-dot/codex-highlighter/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/andyxueanan-dot/codex-highlighter?color=ffca28&label=release"></a>
+  <a href="https://github.com/andyxueanan-dot/codex-highlighter/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/andyxueanan-dot/codex-highlighter/total?color=0078D4"></a>
+  <a href="https://github.com/andyxueanan-dot/codex-highlighter/actions/workflows/tests.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/andyxueanan-dot/codex-highlighter/tests.yml?branch=main&label=tests"></a>
   <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.4.1-ffca28">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-2ea44f">
 </p>
 
@@ -44,7 +46,7 @@
 
 需要 Windows 10/11 和 Codex 桌面版。
 
-1. 从 [Releases](https://github.com/andyxueanan-dot/codex-highlighter/releases/latest) 下载最新 ZIP 并解压。
+1. 从[最新发行版](https://github.com/andyxueanan-dot/codex-highlighter/releases/latest)下载 `codex-highlighter-vX.Y.Z-windows-x64.zip` 并解压。
 2. 右键 `install.ps1`，选“使用 PowerShell 运行”。不需要管理员权限。
 3. 完全退出 Codex，再像平时一样打开。系统托盘出现黄色荧光笔图标，就说明高亮已生效。
 
@@ -75,6 +77,13 @@
 ## 卸载
 
 运行 `%LOCALAPPDATA%\CodexHighlighter` 里的 `uninstall.ps1`。高亮数据默认保留，加 `-PurgeData` 才会一起删除。
+
+## 欢迎参与
+
+- **macOS 版**：目前只支持 Windows。如果你在 Mac 上用 Codex，[#1](https://github.com/andyxueanan-dot/codex-highlighter/issues/1) 里有个 2 分钟的小测试，能决定 Mac 版做不做得出来。
+- **问题和建议**：欢迎[提 issue](https://github.com/andyxueanan-dot/codex-highlighter/issues/new/choose)；如果是 Codex 更新后出的问题，请附上 Codex 版本号。
+
+如果它帮你少翻了几屏对话，点个 ⭐ 能让更多 Codex 用户看到它。
 
 ## 开发者
 
