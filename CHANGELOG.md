@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Add an outline of this conversation's highlights: a small list button on the right edge of Codex shows how many highlights are on the page; open it to see them in reading order with their notes, filter by color, and click one to scroll to it. The button hides when the page has no highlights, and Esc closes the panel.
+- Add **觉得好用？去项目主页点个标星** to the tray menu. It opens the project page in the default browser and does nothing else.
 
 ## 1.4.1 - 2026-12-04
 
