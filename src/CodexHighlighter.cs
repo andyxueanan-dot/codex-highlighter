@@ -195,6 +195,7 @@ namespace CodexHighlighter
             reinjectItem = new ToolStripMenuItem("重新加载高亮功能", null, OnReinject);
             ToolStripMenuItem manageData = new ToolStripMenuItem("管理高亮数据", null, OnManageData);
             ToolStripMenuItem openFolder = new ToolStripMenuItem("打开高亮数据目录", null, OnOpenFolder);
+            ToolStripMenuItem starItem = new ToolStripMenuItem("觉得好用？去项目主页点个标星", null, OnStarOnGitHub);
             ToolStripMenuItem exit = new ToolStripMenuItem("退出高亮器", null, OnExit);
             menu.Items.Add(statusItem);
             menu.Items.Add(new ToolStripSeparator());
@@ -222,6 +223,7 @@ namespace CodexHighlighter
             menu.Items.Add(manageData);
             menu.Items.Add(openFolder);
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(starItem);
             menu.Items.Add(exit);
 
             activeIcon = CreateTrayIcon(Color.FromArgb(255, 235, 59), Color.FromArgb(90, 75, 0));
@@ -380,6 +382,28 @@ namespace CodexHighlighter
             {
                 UseShellExecute = true
             });
+        }
+
+        private const string RepositoryUrl = "https://github.com/andyxueanan-dot/codex-highlighter";
+
+        private void OnStarOnGitHub(object sender, EventArgs eventArgs)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(RepositoryUrl)
+                {
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception exception)
+            {
+                Log.Write("Could not open the repository page", exception);
+                MessageBox.Show(
+                    "无法打开浏览器，请手动访问：" + RepositoryUrl,
+                    "Codex Highlighter",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+            }
         }
 
         private void OnManageData(object sender, EventArgs eventArgs)
