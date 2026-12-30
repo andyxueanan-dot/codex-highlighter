@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add **觉得好用？去 GitHub 点个 Star** to the tray menu. It opens the project page in the default browser and does nothing else.
+- Add **觉得好用？去项目主页点个标星** to the tray menu. It opens the project page in the default browser and does nothing else.
 
 ## 1.4.1 - 2026-12-04
 

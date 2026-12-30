@@ -195,7 +195,7 @@ namespace CodexHighlighter
             reinjectItem = new ToolStripMenuItem("重新加载高亮功能", null, OnReinject);
             ToolStripMenuItem manageData = new ToolStripMenuItem("管理高亮数据", null, OnManageData);
             ToolStripMenuItem openFolder = new ToolStripMenuItem("打开高亮数据目录", null, OnOpenFolder);
-            ToolStripMenuItem starItem = new ToolStripMenuItem("觉得好用？去 GitHub 点个 Star", null, OnStarOnGitHub);
+            ToolStripMenuItem starItem = new ToolStripMenuItem("觉得好用？去项目主页点个标星", null, OnStarOnGitHub);
             ToolStripMenuItem exit = new ToolStripMenuItem("退出高亮器", null, OnExit);
             menu.Items.Add(statusItem);
             menu.Items.Add(new ToolStripSeparator());
