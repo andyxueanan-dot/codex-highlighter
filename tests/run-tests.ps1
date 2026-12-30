@@ -71,6 +71,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Retention behavior test failed' }
     & $node (Join-Path $projectRoot 'tests\notes.browser.test.js') $script $chrome
     if ($LASTEXITCODE -ne 0) { throw 'Notes and reveal behavior test failed' }
+    & $node (Join-Path $projectRoot 'tests\outline.browser.test.js') $script $chrome
+    if ($LASTEXITCODE -ne 0) { throw 'Outline behavior test failed' }
 }
 finally {
     $env:NODE_PATH = $previousNodePath

@@ -7,6 +7,11 @@
   const STYLE_ID = "codex-highlighter-style";
   const TOOLBAR_HOST_ID = "codex-highlighter-toolbar-host";
   const HOVER_HOST_ID = "codex-highlighter-hover-host";
+  const OUTLINE_HOST_ID = "codex-highlighter-outline-host";
+  const UI_HOST_SELECTOR =
+    `#${TOOLBAR_HOST_ID},#${HOVER_HOST_ID},#${OUTLINE_HOST_ID}`;
+  const OUTLINE_TEXT_LENGTH = 90;
+  const OUTLINE_NOTE_LENGTH = 60;
   const HIGHLIGHT_PREFIX = "codex-study-highlight";
   const FOCUS_HIGHLIGHT = `${HIGHLIGHT_PREFIX}-focus`;
   const MAX_NOTE_LENGTH = 2000;
@@ -76,6 +81,15 @@
   let noteInput = null;
   let noteEditingId = null;
   let hoverAnchorRect = null;
+  let outlineHost = null;
+  let outlineToggle = null;
+  let outlineCount = null;
+  let outlinePanel = null;
+  let outlineTitle = null;
+  let outlineList = null;
+  let outlineOpen = false;
+  let outlineFilter = "all";
+  const outlineChips = new Map();
   let focusTimer = 0;
   let hoverAnchorId = null;
   let hoverHideTimer = 0;
@@ -383,6 +397,7 @@
     data.revision += 1;
     data.updatedAt = Date.now();
     saveLocalData();
+    renderOutline();
   }
 
   function elementForNode(node) {
@@ -414,7 +429,7 @@
     }
     const hardBlocked =
       `${EDITABLE_SELECTOR},nav,[role='dialog'],[role='menu'],` +
-      `#${TOOLBAR_HOST_ID},#${HOVER_HOST_ID}`;
+      UI_HOST_SELECTOR;
     if (start.closest(hardBlocked) || end.closest(hardBlocked)) return false;
     const literalStart = start.closest(LITERAL_TEXT_SELECTOR);
     const literalEnd = end.closest(LITERAL_TEXT_SELECTOR);
@@ -715,7 +730,7 @@
         if (visibleMath && isHiddenMathText(node)) return NodeFilter.FILTER_REJECT;
         if (
           parent.closest(
-            `#${TOOLBAR_HOST_ID},#${HOVER_HOST_ID},${EDITABLE_SELECTOR},script,style,noscript`,
+            `${UI_HOST_SELECTOR},${EDITABLE_SELECTOR},script,style,noscript`,
           )
         ) {
           return NodeFilter.FILTER_REJECT;
@@ -1083,6 +1098,7 @@
       CSS.highlights.set(`${HIGHLIGHT_PREFIX}-${name}`, group);
     }
     initialFullScan = false;
+    renderOutline();
     performanceStats.lastCandidateScopes = index.records.length;
     performanceStats.lastFallbackAnchors = fallbackAnchors;
   }
@@ -1699,6 +1715,234 @@
     (document.body || document.documentElement).appendChild(hoverHost);
   }
 
+  function outlineEntries() {
+    const entries = [];
+    for (const anchor of data.highlights) {
+      const range = resolvedRanges.get(anchor.id);
+      if (!range || !range.startContainer.isConnected || !range.endContainer.isConnected) continue;
+      entries.push({ anchor, range });
+    }
+    entries.sort((left, right) => {
+      try {
+        return left.range.compareBoundaryPoints(Range.START_TO_START, right.range);
+      } catch {
+        return 0;
+      }
+    });
+    return entries;
+  }
+
+  function shortText(value, maxLength) {
+    const text = String(value || "").replace(/\s+/g, " ").trim();
+    return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;
+  }
+
+  function setOutlineOpen(open) {
+    if (!outlinePanel) return;
+    outlineOpen = Boolean(open);
+    outlinePanel.style.display = outlineOpen ? "flex" : "none";
+    outlineToggle.setAttribute("aria-expanded", outlineOpen ? "true" : "false");
+    renderOutline();
+  }
+
+  function renderOutline() {
+    if (disposed || !outlineHost?.isConnected) return;
+    if (!outlineOpen) {
+      // Closed: count only, so busy transcripts never pay for sorting.
+      let count = 0;
+      for (const anchor of data.highlights) {
+        const range = resolvedRanges.get(anchor.id);
+        if (range?.startContainer.isConnected && range.endContainer.isConnected) count += 1;
+      }
+      outlineCount.textContent = String(count);
+      outlineHost.style.display = count ? "block" : "none";
+      return;
+    }
+    const entries = outlineEntries();
+    outlineCount.textContent = String(entries.length);
+    outlineHost.style.display = "block";
+    outlineTitle.textContent = `本对话高亮（${entries.length}）`;
+    for (const [name, chip] of outlineChips) {
+      chip.classList.toggle("active", name === outlineFilter);
+    }
+    const shown = outlineFilter === "all"
+      ? entries
+      : entries.filter((entry) => entry.anchor.color === outlineFilter);
+    const items = shown.map(({ anchor }) => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "item";
+      item.dataset.id = anchor.id;
+      item.dataset.color = anchor.color;
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.background = (COLORS[anchor.color] || COLORS.yellow).value;
+      const body = document.createElement("span");
+      body.className = "body";
+      const text = document.createElement("span");
+      text.className = "text";
+      text.textContent = shortText(anchor.exact, OUTLINE_TEXT_LENGTH);
+      body.append(text);
+      if (anchor.note) {
+        const note = document.createElement("span");
+        note.className = "note";
+        note.textContent = `笔记：${shortText(anchor.note, OUTLINE_NOTE_LENGTH)}`;
+        body.append(note);
+      }
+      item.append(dot, body);
+      item.addEventListener("pointerdown", (event) => event.preventDefault());
+      item.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        reveal(anchor.id);
+      });
+      return item;
+    });
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = entries.length ? "这个颜色还没有高亮" : "这段对话还没有高亮";
+      items.push(empty);
+    }
+    outlineList.replaceChildren(...items);
+  }
+
+  function ensureOutline() {
+    if (outlineHost?.isConnected) return;
+    document.getElementById(OUTLINE_HOST_ID)?.remove();
+    outlineChips.clear();
+    outlineHost = document.createElement("div");
+    outlineHost.id = OUTLINE_HOST_ID;
+    outlineHost.style.cssText =
+      "display:none;position:fixed;z-index:2147483644;right:14px;top:30%;" +
+      "width:36px;height:36px;pointer-events:auto;isolation:isolate;";
+    const shadow = outlineHost.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    style.textContent = `
+      :host { font: 13px/1.4 system-ui, "Segoe UI", "Microsoft YaHei", sans-serif; color: #202124; }
+      button { font: inherit; cursor: pointer; }
+      .toggle {
+        position: relative; width: 36px; height: 36px; padding: 0;
+        display: grid; place-items: center;
+        border: 1px solid rgba(0,0,0,.13); border-radius: 12px;
+        background: rgba(255,255,255,.98); color: #5f6368;
+        box-shadow: 0 7px 22px rgba(0,0,0,.18);
+      }
+      .toggle:hover, .toggle[aria-expanded="true"] { background: #fff8e1; color: #b06000; }
+      .toggle svg { width: 18px; height: 18px; }
+      .count {
+        position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px;
+        padding: 0 4px; box-sizing: border-box; border-radius: 9px;
+        background: #fbbc04; color: #202124; font-size: 11px; line-height: 18px; text-align: center;
+      }
+      .panel {
+        display: none; position: absolute; right: 46px; top: 0; width: 300px;
+        max-height: min(60vh, 520px); flex-direction: column; box-sizing: border-box;
+        border: 1px solid rgba(0,0,0,.13); border-radius: 12px; background: #fff;
+        box-shadow: 0 10px 28px rgba(0,0,0,.2); overflow: hidden;
+      }
+      .head { display: flex; align-items: center; gap: 6px; padding: 10px 10px 6px 12px; }
+      .title { flex: 1; font-weight: 600; }
+      .close {
+        width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px;
+        background: transparent; color: #5f6368; font-size: 16px; line-height: 24px;
+      }
+      .close:hover { background: #f1f3f4; }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
+      .chip {
+        height: 22px; min-width: 22px; padding: 0 8px; box-sizing: border-box;
+        border: 1px solid #dadce0; border-radius: 11px; background: #fff; color: #3c4043;
+        font-size: 12px;
+      }
+      .chip.color { padding: 0; width: 22px; }
+      .chip.active { border-color: #f29900; box-shadow: 0 0 0 1px #f29900; }
+      .list { overflow-y: auto; padding: 0 6px 8px; border-top: 1px solid #f1f3f4; }
+      .item {
+        display: flex; gap: 8px; width: 100%; padding: 7px 6px; margin-top: 2px;
+        border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left;
+      }
+      .item:hover { background: #f8f9fa; }
+      .dot { flex: none; width: 10px; height: 10px; margin-top: 4px; border-radius: 50%; }
+      .body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+      .text { word-break: break-word; }
+      .note { color: #b06000; font-size: 12px; word-break: break-word; }
+      .empty { padding: 14px 8px; color: #80868b; text-align: center; }
+    `;
+    outlineToggle = document.createElement("button");
+    outlineToggle.type = "button";
+    outlineToggle.className = "toggle";
+    outlineToggle.title = "本对话高亮目录";
+    outlineToggle.setAttribute("aria-label", "本对话高亮目录");
+    outlineToggle.setAttribute("aria-expanded", "false");
+    outlineToggle.innerHTML = `
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"
+          stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    `;
+    outlineCount = document.createElement("span");
+    outlineCount.className = "count";
+    outlineCount.textContent = "0";
+    outlineToggle.append(outlineCount);
+    outlineToggle.addEventListener("pointerdown", (event) => event.preventDefault());
+    outlineToggle.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setOutlineOpen(!outlineOpen);
+    });
+
+    outlinePanel = document.createElement("div");
+    outlinePanel.className = "panel";
+    const head = document.createElement("div");
+    head.className = "head";
+    outlineTitle = document.createElement("span");
+    outlineTitle.className = "title";
+    outlineTitle.textContent = "本对话高亮";
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "close";
+    close.title = "关闭";
+    close.setAttribute("aria-label", "关闭");
+    close.textContent = "×";
+    close.addEventListener("pointerdown", (event) => event.preventDefault());
+    close.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setOutlineOpen(false);
+    });
+    head.append(outlineTitle, close);
+
+    const chips = document.createElement("div");
+    chips.className = "chips";
+    const filters = [["all", "全部"], ...Object.entries(COLORS).map(([name, color]) => [name, color.label])];
+    for (const [name, label] of filters) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = name === "all" ? "chip" : "chip color";
+      chip.dataset.filter = name;
+      chip.title = name === "all" ? "显示全部" : `只看${label}`;
+      chip.setAttribute("aria-label", chip.title);
+      if (name === "all") chip.textContent = label;
+      else chip.style.background = COLORS[name].value;
+      chip.addEventListener("pointerdown", (event) => event.preventDefault());
+      chip.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        outlineFilter = name;
+        renderOutline();
+      });
+      outlineChips.set(name, chip);
+      chips.append(chip);
+    }
+
+    outlineList = document.createElement("div");
+    outlineList.className = "list";
+    outlinePanel.append(head, chips, outlineList);
+    shadow.append(style, outlineToggle, outlinePanel);
+    (document.body || document.documentElement).appendChild(outlineHost);
+    setOutlineOpen(outlineOpen);
+  }
+
   function captureSelection(startedAt = performance.now()) {
     if (disposed) return;
     const selection = getSelection();
@@ -1742,7 +1986,8 @@
     if (event.buttons || selectionActive || noteEditingId || !resolvedRanges.size) return;
     if (
       toolbarHost?.contains(event.target) ||
-      hoverHost?.contains(event.target)
+      hoverHost?.contains(event.target) ||
+      outlineHost?.contains(event.target)
     ) {
       if (hoverHideTimer) clearTimeout(hoverHideTimer);
       return;
@@ -1775,6 +2020,7 @@
     if (event.key === "Escape") {
       hideToolbar();
       hideHoverToolbar();
+      setOutlineOpen(false);
       return;
     }
     if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "h") {
@@ -1818,6 +2064,7 @@
     ensureStyle();
     ensureToolbar();
     ensureHoverToolbar();
+    ensureOutline();
     refreshSurfaceObservers();
     scheduleApply(0);
     return true;
@@ -1863,7 +2110,7 @@
     ).filter(
       (node) =>
         !node.matches(EDITABLE_SELECTOR) &&
-        !node.closest(`#${TOOLBAR_HOST_ID},#${HOVER_HOST_ID}`),
+        !node.closest(UI_HOST_SELECTOR),
     );
     return candidates.filter(
       (node) =>
@@ -1881,7 +2128,7 @@
         !/katex|mjx-|MathJax/.test(record.oldValue || "")) return false;
     if (
       element.closest(
-        `${EDITABLE_SELECTOR},#${TOOLBAR_HOST_ID},#${HOVER_HOST_ID}`,
+        `${EDITABLE_SELECTOR},${UI_HOST_SELECTOR}`,
       )
     ) {
       return false;
@@ -1982,6 +2229,7 @@
     document.getElementById(STYLE_ID)?.remove();
     toolbarHost?.remove();
     hoverHost?.remove();
+    outlineHost?.remove();
     delete window[STATE_KEY];
     return true;
   }
@@ -2014,7 +2262,8 @@
     if (
       !document.getElementById(STYLE_ID) ||
       !toolbarHost?.isConnected ||
-      !hoverHost?.isConnected
+      !hoverHost?.isConnected ||
+      !outlineHost?.isConnected
     ) {
       ensure();
     }
