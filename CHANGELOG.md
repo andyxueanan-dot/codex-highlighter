@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add **觉得好用？去 GitHub 点个 Star** to the tray menu. It opens the project page in the default browser and does nothing else.
+
 ## 1.4.1 - 2026-12-04
 
 - Fix **连接或重启 Codex（需确认）** doing nothing useful when Codex hides to the notification area instead of quitting: it now asks every visible Codex window to close, and if Codex is still running it asks a second, separate confirmation before ending Codex and reopening it with highlighting. Declining leaves Codex running.
