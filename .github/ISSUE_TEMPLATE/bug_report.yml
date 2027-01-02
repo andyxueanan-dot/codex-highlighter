@@ -19,7 +19,7 @@ body:
     attributes:
       label: Codex Highlighter version / 高亮器版本
       description: Right-click `%LOCALAPPDATA%\CodexHighlighter\app\CodexHighlighter.exe` → Properties → Details.
-      placeholder: "1.5.0"
+      placeholder: "1.6.0"
     validations:
       required: true
   - type: input
