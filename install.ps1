@@ -68,6 +68,18 @@ foreach ($name in @('LICENSE', 'SECURITY.md')) {
     }
 }
 
+# The launch shortcut follows the app's language: Chinese on Chinese Windows,
+# English everywhere else. CODEX_HIGHLIGHTER_LANG=zh or en overrides it.
+$chineseShortcutName = 'Codex（带高亮）.lnk'
+$englishShortcutName = 'Codex (with highlights).lnk'
+$uiLanguage = if ($env:CODEX_HIGHLIGHTER_LANG) { $env:CODEX_HIGHLIGHTER_LANG } else { (Get-UICulture).TwoLetterISOLanguageName }
+$launchShortcutName = if ($uiLanguage.Trim().StartsWith('zh', [StringComparison]::OrdinalIgnoreCase)) {
+    $chineseShortcutName
+} else {
+    $englishShortcutName
+}
+$otherShortcutName = if ($launchShortcutName -eq $chineseShortcutName) { $englishShortcutName } else { $chineseShortcutName }
+
 function New-CodexHighlighterShortcut {
     param(
         [string]$Path,
@@ -125,13 +137,17 @@ if (-not $NoShortcut) {
     New-CodexHighlighterShortcut `
         -Path (Join-Path $ProgramsDirectory 'Codex Highlighter.lnk')
     New-CodexHighlighterShortcut `
-        -Path (Join-Path $ProgramsDirectory 'Codex（带高亮）.lnk') `
+        -Path (Join-Path $ProgramsDirectory $launchShortcutName) `
         -Arguments '--open-codex'
+    $otherProgramsShortcut = Join-Path $ProgramsDirectory $otherShortcutName
+    if (Test-Path -LiteralPath $otherProgramsShortcut) { Remove-Item -LiteralPath $otherProgramsShortcut -Force }
 }
 
 # The helper now enables highlighting when Codex is opened from its own icon,
 # so the extra desktop icon is only created on request (and removed otherwise).
-$desktopLaunchShortcut = Join-Path $DesktopDirectory 'Codex（带高亮）.lnk'
+$desktopLaunchShortcut = Join-Path $DesktopDirectory $launchShortcutName
+$otherDesktopShortcut = Join-Path $DesktopDirectory $otherShortcutName
+if (Test-Path -LiteralPath $otherDesktopShortcut) { Remove-Item -LiteralPath $otherDesktopShortcut -Force }
 if ($DesktopShortcut -and -not $NoDesktopShortcut) {
     New-Item -ItemType Directory -Path $DesktopDirectory -Force | Out-Null
     New-CodexHighlighterShortcut -Path $desktopLaunchShortcut -Arguments '--open-codex'

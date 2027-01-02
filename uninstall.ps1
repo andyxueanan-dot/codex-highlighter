@@ -40,9 +40,11 @@ if (Test-Path -LiteralPath $appDirectory) {
 }
 
 if (-not $NoShortcut) {
-    $combinedShortcut = Join-Path $ProgramsDirectory 'Codex（带高亮）.lnk'
-    if (Test-Path -LiteralPath $combinedShortcut) {
-        Remove-Item -LiteralPath $combinedShortcut -Force
+    foreach ($name in @('Codex（带高亮）.lnk', 'Codex (with highlights).lnk')) {
+        $combinedShortcut = Join-Path $ProgramsDirectory $name
+        if (Test-Path -LiteralPath $combinedShortcut) {
+            Remove-Item -LiteralPath $combinedShortcut -Force
+        }
     }
     $shortcutPath = Join-Path $ProgramsDirectory 'Codex Highlighter.lnk'
     if (Test-Path -LiteralPath $shortcutPath) {
@@ -51,9 +53,11 @@ if (-not $NoShortcut) {
 }
 
 if (-not $NoDesktopShortcut) {
-    $desktopShortcut = Join-Path $DesktopDirectory 'Codex（带高亮）.lnk'
-    if (Test-Path -LiteralPath $desktopShortcut) {
-        Remove-Item -LiteralPath $desktopShortcut -Force
+    foreach ($name in @('Codex（带高亮）.lnk', 'Codex (with highlights).lnk')) {
+        $desktopShortcut = Join-Path $DesktopDirectory $name
+        if (Test-Path -LiteralPath $desktopShortcut) {
+            Remove-Item -LiteralPath $desktopShortcut -Force
+        }
     }
 }
 

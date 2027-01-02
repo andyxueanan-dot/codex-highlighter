@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add an English interface. The tray menu, notifications, data manager, Markdown export, in-page palette, note editor and outline now show in English unless Windows is set to Chinese, where everything stays in Chinese as before. The Start menu launch shortcut follows the same language: `Codex (with highlights)` or `Codex（带高亮）`. Set `CODEX_HIGHLIGHTER_LANG=zh` or `en` to override.
+
 ## 1.5.0 - 2026-12-30
 
 - Add an outline of this conversation's highlights: a small list button on the right edge of Codex shows how many highlights are on the page; open it to see them in reading order with their notes, filter by color, and click one to scroll to it. The button hides when the page has no highlights, and Esc closes the panel.

@@ -20,7 +20,7 @@ namespace CodexHighlighter
         internal HighlightManagerForm(HighlighterHost value)
         {
             host = value;
-            Text = "Codex Highlighter · 高亮数据管理";
+            Text = Ui.T("Codex Highlighter · 高亮数据管理", "Codex Highlighter · Manage highlights");
             Icon = SystemIcons.Information;
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(1180, 680);
@@ -34,7 +34,7 @@ namespace CodexHighlighter
             toolbar.WrapContents = false;
 
             Label searchLabel = new Label();
-            searchLabel.Text = "搜索：";
+            searchLabel.Text = Ui.T("搜索：", "Search:");
             searchLabel.AutoSize = true;
             searchLabel.Margin = new Padding(0, 7, 2, 0);
             toolbar.Controls.Add(searchLabel);
@@ -45,14 +45,14 @@ namespace CodexHighlighter
             searchBox.TextChanged += delegate { ApplyFilter(); };
             toolbar.Controls.Add(searchBox);
 
-            toolbar.Controls.Add(CreateButton("刷新", OnRefresh));
-            toolbar.Controls.Add(CreateButton("定位原文", OnReveal));
-            toolbar.Controls.Add(CreateButton("编辑笔记", OnEditNote));
-            toolbar.Controls.Add(CreateButton("删除选中", OnDeleteSelected));
-            toolbar.Controls.Add(CreateButton("清空全部", OnClearAll));
-            toolbar.Controls.Add(CreateButton("导出 Markdown", OnExportMarkdown));
-            toolbar.Controls.Add(CreateButton("导出 JSON", OnExport));
-            toolbar.Controls.Add(CreateButton("导入 JSON", OnImport));
+            toolbar.Controls.Add(CreateButton(Ui.T("刷新", "Refresh"), OnRefresh));
+            toolbar.Controls.Add(CreateButton(Ui.T("定位原文", "Show in Codex"), OnReveal));
+            toolbar.Controls.Add(CreateButton(Ui.T("编辑笔记", "Edit note"), OnEditNote));
+            toolbar.Controls.Add(CreateButton(Ui.T("删除选中", "Delete selected"), OnDeleteSelected));
+            toolbar.Controls.Add(CreateButton(Ui.T("清空全部", "Delete all"), OnClearAll));
+            toolbar.Controls.Add(CreateButton(Ui.T("导出 Markdown", "Export Markdown"), OnExportMarkdown));
+            toolbar.Controls.Add(CreateButton(Ui.T("导出 JSON", "Export JSON"), OnExport));
+            toolbar.Controls.Add(CreateButton(Ui.T("导入 JSON", "Import JSON"), OnImport));
 
             countLabel = new Label();
             countLabel.AutoSize = true;
@@ -88,32 +88,32 @@ namespace CodexHighlighter
 
             DataGridViewTextBoxColumn colorColumn = new DataGridViewTextBoxColumn();
             colorColumn.Name = "Color";
-            colorColumn.HeaderText = "颜色";
+            colorColumn.HeaderText = Ui.T("颜色", "Color");
             colorColumn.Width = 75;
             grid.Columns.Add(colorColumn);
 
             DataGridViewTextBoxColumn quoteColumn = new DataGridViewTextBoxColumn();
             quoteColumn.Name = "Quote";
-            quoteColumn.HeaderText = "高亮文字";
+            quoteColumn.HeaderText = Ui.T("高亮文字", "Highlighted text");
             quoteColumn.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
             quoteColumn.MinimumWidth = 260;
             grid.Columns.Add(quoteColumn);
 
             DataGridViewTextBoxColumn noteColumn = new DataGridViewTextBoxColumn();
             noteColumn.Name = "Note";
-            noteColumn.HeaderText = "笔记";
+            noteColumn.HeaderText = Ui.T("笔记", "Note");
             noteColumn.Width = 220;
             grid.Columns.Add(noteColumn);
 
             DataGridViewTextBoxColumn contextColumn = new DataGridViewTextBoxColumn();
             contextColumn.Name = "Context";
-            contextColumn.HeaderText = "页面上下文";
+            contextColumn.HeaderText = Ui.T("页面上下文", "Page context");
             contextColumn.Width = 260;
             grid.Columns.Add(contextColumn);
 
             DataGridViewTextBoxColumn createdColumn = new DataGridViewTextBoxColumn();
             createdColumn.Name = "Created";
-            createdColumn.HeaderText = "创建时间";
+            createdColumn.HeaderText = Ui.T("创建时间", "Created");
             createdColumn.Width = 155;
             grid.Columns.Add(createdColumn);
 
@@ -122,7 +122,7 @@ namespace CodexHighlighter
             hint.Height = 34;
             hint.Padding = new Padding(12, 8, 0, 0);
             hint.ForeColor = Color.DimGray;
-            hint.Text = "提示：双击一行可定位到 Codex 当前对话中的原文；修改后 Codex 页面约 2 秒内同步。导入前建议先导出备份。";
+            hint.Text = Ui.T("提示：双击一行可定位到 Codex 当前对话中的原文；修改后 Codex 页面约 2 秒内同步。导入前建议先导出备份。", "Tip: double-click a row to jump to it in the open Codex chat. Changes reach Codex in about 2 seconds. Export a backup before importing.");
 
             Controls.Add(grid);
             Controls.Add(hint);
@@ -168,7 +168,7 @@ namespace CodexHighlighter
             }
             catch (Exception exception)
             {
-                MessageBox.Show(this, "读取高亮数据失败：" + exception.Message,
+                MessageBox.Show(this, Ui.T("读取高亮数据失败：", "Could not read highlight data: ") + exception.Message,
                     Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
@@ -196,7 +196,7 @@ namespace CodexHighlighter
                         ? string.Empty
                         : item.Created.ToString("yyyy-MM-dd HH:mm:ss"));
             }
-            countLabel.Text = "显示 " + grid.Rows.Count + " / 共 " + allItems.Count + " 条";
+            countLabel.Text = Ui.T("显示 ", "Showing ") + grid.Rows.Count + Ui.T(" / 共 ", " of ") + allItems.Count + Ui.T(" 条", "");
         }
 
         private void OnRefresh(object sender, EventArgs eventArgs)
@@ -211,7 +211,7 @@ namespace CodexHighlighter
             {
                 foreach (string id in ids) return id;
             }
-            MessageBox.Show(this, "请选择一条高亮再" + action + "。", Text,
+            MessageBox.Show(this, Ui.T("请选择一条高亮再", "Select one highlight to ") + action + Ui.T("。", "."), Text,
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return null;
         }
@@ -223,7 +223,7 @@ namespace CodexHighlighter
 
         private void RevealSelected()
         {
-            string id = SingleSelectedId("定位");
+            string id = SingleSelectedId(Ui.T("定位", "show it in Codex"));
             if (id == null) return;
             try
             {
@@ -232,30 +232,30 @@ namespace CodexHighlighter
                     case RevealResult.Revealed:
                         return;
                     case RevealResult.NotConnected:
-                        MessageBox.Show(this, "高亮器当前没有连接到 Codex。\r\n\r\n" +
-                            "请退出 Codex，再从“Codex（带高亮）”打开后重试。", Text,
+                        MessageBox.Show(this, Ui.T("高亮器当前没有连接到 Codex。\r\n\r\n", "The highlighter is not connected to Codex.\r\n\r\n") +
+                            Ui.T("请退出 Codex，再从“Codex（带高亮）”打开后重试。", "Quit Codex, open \"Codex (with highlights)\", then try again."), Text,
                             MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return;
                     case RevealResult.NotInView:
-                        MessageBox.Show(this, "这条高亮不在 Codex 当前显示的内容里。\r\n\r\n" +
-                            "请先在 Codex 中打开它所在的对话（必要时滚动到附近），再点“定位原文”。",
+                        MessageBox.Show(this, Ui.T("这条高亮不在 Codex 当前显示的内容里。\r\n\r\n", "This highlight is not in what Codex is showing now.\r\n\r\n") +
+                            Ui.T("请先在 Codex 中打开它所在的对话（必要时滚动到附近），再点“定位原文”。", "Open its chat in Codex first (scroll near it if needed), then click \"Show in Codex\"."),
                             Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return;
                     default:
-                        MessageBox.Show(this, "Codex 页面中还没有这条高亮（可能刚修改，尚未同步）。请稍后重试。",
+                        MessageBox.Show(this, Ui.T("Codex 页面中还没有这条高亮（可能刚修改，尚未同步）。请稍后重试。", "Codex doesn't have this highlight yet (it may have just changed). Try again in a moment."),
                             Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return;
                 }
             }
             catch (Exception exception)
             {
-                ShowActionError("定位失败", exception);
+                ShowActionError(Ui.T("定位失败", "Show in Codex failed"), exception);
             }
         }
 
         private void OnEditNote(object sender, EventArgs eventArgs)
         {
-            string id = SingleSelectedId("编辑笔记");
+            string id = SingleSelectedId(Ui.T("编辑笔记", "edit its note"));
             if (id == null) return;
             try
             {
@@ -274,7 +274,7 @@ namespace CodexHighlighter
             }
             catch (Exception exception)
             {
-                ShowActionError("保存笔记失败", exception);
+                ShowActionError(Ui.T("保存笔记失败", "Saving the note failed"), exception);
             }
         }
 
@@ -288,8 +288,8 @@ namespace CodexHighlighter
                 if (selected.Count > 1)
                 {
                     DialogResult choice = MessageBox.Show(this,
-                        "只导出选中的 " + selected.Count + " 条吗？\r\n\r\n选“否”导出全部 " +
-                        highlights.Length + " 条。", Text, MessageBoxButtons.YesNoCancel,
+                        Ui.T("只导出选中的 ", "Export only the ") + selected.Count + Ui.T(" 条吗？\r\n\r\n选“否”导出全部 ", " selected highlights?\r\n\r\nChoose No to export all ") +
+                        highlights.Length + Ui.T(" 条。", "."), Text, MessageBoxButtons.YesNoCancel,
                         MessageBoxIcon.Question);
                     if (choice == DialogResult.Cancel) return;
                     onlySelected = choice == DialogResult.Yes;
@@ -306,19 +306,19 @@ namespace CodexHighlighter
                 }
                 using (SaveFileDialog dialog = new SaveFileDialog())
                 {
-                    dialog.Title = "导出 Codex 高亮为 Markdown";
-                    dialog.Filter = "Markdown 文件 (*.md)|*.md|所有文件 (*.*)|*.*";
+                    dialog.Title = Ui.T("导出 Codex 高亮为 Markdown", "Export Codex highlights as Markdown");
+                    dialog.Filter = Ui.T("Markdown 文件 (*.md)|*.md|所有文件 (*.*)|*.*", "Markdown files (*.md)|*.md|All files (*.*)|*.*");
                     dialog.FileName = "codex-highlights-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".md";
                     if (dialog.ShowDialog(this) != DialogResult.OK) return;
                     File.WriteAllText(dialog.FileName, BuildMarkdown(highlights, DateTime.Now),
                         new UTF8Encoding(false));
-                    MessageBox.Show(this, "已导出 " + highlights.Length + " 条到：\r\n" + dialog.FileName,
+                    MessageBox.Show(this, Ui.T("已导出 ", "Exported ") + highlights.Length + Ui.T(" 条到：\r\n", " highlights to:\r\n") + dialog.FileName,
                         Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             }
             catch (Exception exception)
             {
-                ShowActionError("导出 Markdown 失败", exception);
+                ShowActionError(Ui.T("导出 Markdown 失败", "Markdown export failed"), exception);
             }
         }
 
@@ -327,12 +327,12 @@ namespace CodexHighlighter
             HashSet<string> ids = SelectedIds();
             if (ids.Count == 0)
             {
-                MessageBox.Show(this, "请先选择要删除的高亮。", Text,
+                MessageBox.Show(this, Ui.T("请先选择要删除的高亮。", "Select the highlights to delete first."), Text,
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             DialogResult result = MessageBox.Show(this,
-                "确定删除选中的 " + ids.Count + " 条高亮吗？",
+                Ui.T("确定删除选中的 ", "Delete the ") + ids.Count + Ui.T(" 条高亮吗？", " selected highlights?"),
                 Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (result != DialogResult.Yes) return;
             try
@@ -350,7 +350,7 @@ namespace CodexHighlighter
             }
             catch (Exception exception)
             {
-                ShowActionError("删除失败", exception);
+                ShowActionError(Ui.T("删除失败", "Delete failed"), exception);
             }
         }
 
@@ -358,7 +358,7 @@ namespace CodexHighlighter
         {
             if (allItems.Count == 0) return;
             DialogResult result = MessageBox.Show(this,
-                "确定删除全部 " + allItems.Count + " 条高亮吗？此操作无法撤销。",
+                Ui.T("确定删除全部 ", "Delete all ") + allItems.Count + Ui.T(" 条高亮吗？此操作无法撤销。", " highlights? This can't be undone."),
                 Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                 MessageBoxDefaultButton.Button2);
             if (result != DialogResult.Yes) return;
@@ -370,7 +370,7 @@ namespace CodexHighlighter
             }
             catch (Exception exception)
             {
-                ShowActionError("清空失败", exception);
+                ShowActionError(Ui.T("清空失败", "Delete all failed"), exception);
             }
         }
 
@@ -382,18 +382,18 @@ namespace CodexHighlighter
                 if (string.IsNullOrEmpty(current)) current = BuildUpdatedDocument(null, new object[0]);
                 using (SaveFileDialog dialog = new SaveFileDialog())
                 {
-                    dialog.Title = "导出 Codex 高亮数据";
-                    dialog.Filter = "JSON 文件 (*.json)|*.json|所有文件 (*.*)|*.*";
+                    dialog.Title = Ui.T("导出 Codex 高亮数据", "Export Codex highlight data");
+                    dialog.Filter = Ui.T("JSON 文件 (*.json)|*.json|所有文件 (*.*)|*.*", "JSON files (*.json)|*.json|All files (*.*)|*.*");
                     dialog.FileName = "codex-highlights-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json";
                     if (dialog.ShowDialog(this) != DialogResult.OK) return;
                     File.WriteAllText(dialog.FileName, current, new UTF8Encoding(false));
-                    MessageBox.Show(this, "已导出到：\r\n" + dialog.FileName,
+                    MessageBox.Show(this, Ui.T("已导出到：\r\n", "Exported to:\r\n") + dialog.FileName,
                         Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             }
             catch (Exception exception)
             {
-                ShowActionError("导出失败", exception);
+                ShowActionError(Ui.T("导出失败", "Export failed"), exception);
             }
         }
 
@@ -403,18 +403,18 @@ namespace CodexHighlighter
             {
                 using (OpenFileDialog dialog = new OpenFileDialog())
                 {
-                    dialog.Title = "导入 Codex 高亮数据";
-                    dialog.Filter = "JSON 文件 (*.json)|*.json|所有文件 (*.*)|*.*";
+                    dialog.Title = Ui.T("导入 Codex 高亮数据", "Import Codex highlight data");
+                    dialog.Filter = Ui.T("JSON 文件 (*.json)|*.json|所有文件 (*.*)|*.*", "JSON files (*.json)|*.json|All files (*.*)|*.*");
                     if (dialog.ShowDialog(this) != DialogResult.OK) return;
                     FileInfo file = new FileInfo(dialog.FileName);
                     if (file.Length > 5 * 1024 * 1024)
                     {
-                        throw new InvalidDataException("导入文件不能超过 5 MiB。");
+                        throw new InvalidDataException(Ui.T("导入文件不能超过 5 MiB。", "The import file can't be larger than 5 MiB."));
                     }
                     string imported = File.ReadAllText(dialog.FileName, Encoding.UTF8);
                     object[] highlights = GetHighlights(imported, true);
                     DialogResult result = MessageBox.Show(this,
-                        "导入将用文件中的 " + highlights.Length + " 条记录替换当前数据。继续吗？",
+                        Ui.T("导入将用文件中的 ", "Importing replaces your current data with the ") + highlights.Length + Ui.T(" 条记录替换当前数据。继续吗？", " highlights in the file. Continue?"),
                         Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                         MessageBoxDefaultButton.Button2);
                     if (result != DialogResult.Yes) return;
@@ -424,14 +424,14 @@ namespace CodexHighlighter
             }
             catch (Exception exception)
             {
-                ShowActionError("导入失败", exception);
+                ShowActionError(Ui.T("导入失败", "Import failed"), exception);
             }
         }
 
         private void ShowActionError(string action, Exception exception)
         {
             Log.Write(action, exception);
-            MessageBox.Show(this, action + "：" + exception.Message,
+            MessageBox.Show(this, action + Ui.T("：", ": ") + exception.Message,
                 Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
@@ -461,7 +461,7 @@ namespace CodexHighlighter
         {
             if (string.IsNullOrEmpty(json)) return new object[0];
             DataStamp stamp = HighlightDataStore.Stamp(json);
-            if (!stamp.Valid) throw new InvalidDataException("高亮 JSON 格式无效。");
+            if (!stamp.Valid) throw new InvalidDataException(Ui.T("高亮 JSON 格式无效。", "Invalid highlight JSON."));
             Dictionary<string, object> root =
                 Json.CreateSerializer().DeserializeObject(json) as Dictionary<string, object>;
             object[] source = root["highlights"] as object[];
@@ -482,7 +482,7 @@ namespace CodexHighlighter
             }
             if (valid.Count != source.Length)
             {
-                throw new InvalidDataException("导入文件包含重复或无效的高亮记录。");
+                throw new InvalidDataException(Ui.T("导入文件包含重复或无效的高亮记录。", "The import file has duplicate or invalid highlights."));
             }
             return valid.ToArray();
         }
@@ -517,7 +517,7 @@ namespace CodexHighlighter
                 else value.Remove("note");
                 found = true;
             }
-            if (!found) throw new InvalidDataException("这条高亮已不存在，可能刚被删除。");
+            if (!found) throw new InvalidDataException(Ui.T("这条高亮已不存在，可能刚被删除。", "This highlight no longer exists; it may have just been deleted."));
             return BuildUpdatedDocument(current, highlights);
         }
 
@@ -536,14 +536,14 @@ namespace CodexHighlighter
             });
 
             StringBuilder markdown = new StringBuilder();
-            markdown.Append("# Codex 高亮导出\n\n");
-            markdown.Append("导出时间：").Append(exportedAt.ToString("yyyy-MM-dd HH:mm"))
-                .Append(" · 共 ").Append(records.Count).Append(" 条\n");
+            markdown.Append(Ui.T("# Codex 高亮导出\n\n", "# Codex highlights\n\n"));
+            markdown.Append(Ui.T("导出时间：", "Exported: ")).Append(exportedAt.ToString("yyyy-MM-dd HH:mm"))
+                .Append(Ui.T(" · 共 ", " · ")).Append(records.Count).Append(Ui.T(" 条\n", " highlights\n"));
             string currentDay = null;
             foreach (Dictionary<string, object> record in records)
             {
                 DateTime created = CreatedTime(record);
-                string day = created == DateTime.MinValue ? "日期未知" : created.ToString("yyyy-MM-dd");
+                string day = created == DateTime.MinValue ? Ui.T("日期未知", "Unknown date") : created.ToString("yyyy-MM-dd");
                 if (day != currentDay)
                 {
                     markdown.Append("\n## ").Append(day).Append("\n");
@@ -554,14 +554,14 @@ namespace CodexHighlighter
                 {
                     markdown.Append(line.Length == 0 ? ">" : "> " + line).Append('\n');
                 }
-                markdown.Append("\n- 颜色：").Append(ColorLabel(StringValue(record, "color")));
+                markdown.Append(Ui.T("\n- 颜色：", "\n- Color: ")).Append(ColorLabel(StringValue(record, "color")));
                 if (created != DateTime.MinValue) markdown.Append(" · ").Append(created.ToString("HH:mm"));
                 markdown.Append('\n');
                 string note = NormalizeNote(StringValue(record, "note"));
                 if (note.Length > 0)
                 {
                     string[] lines = SplitLines(note.Trim());
-                    markdown.Append("- 笔记：").Append(lines[0]).Append('\n');
+                    markdown.Append(Ui.T("- 笔记：", "- Note: ")).Append(lines[0]).Append('\n');
                     for (int index = 1; index < lines.Length; index++)
                     {
                         markdown.Append("  ").Append(lines[index]).Append('\n');
@@ -641,24 +641,21 @@ namespace CodexHighlighter
         {
             switch (NormalizeColor(value))
             {
-                case "green": return "绿色";
-                case "cyan": return "青色";
-                case "pink": return "粉色";
-                case "purple": return "紫色";
-                default: return "黄色";
+                case "green": return Ui.T("绿色", "Green");
+                case "cyan": return Ui.T("青色", "Cyan");
+                case "pink": return Ui.T("粉色", "Pink");
+                case "purple": return Ui.T("紫色", "Purple");
+                default: return Ui.T("黄色", "Yellow");
             }
         }
 
         private static Color ColorForLabel(string label)
         {
-            switch (label)
-            {
-                case "绿色": return Color.FromArgb(190, 243, 157);
-                case "青色": return Color.FromArgb(164, 234, 238);
-                case "粉色": return Color.FromArgb(244, 177, 230);
-                case "紫色": return Color.FromArgb(205, 177, 240);
-                default: return Color.FromArgb(255, 242, 133);
-            }
+            if (label == ColorLabel("green")) return Color.FromArgb(190, 243, 157);
+            if (label == ColorLabel("cyan")) return Color.FromArgb(164, 234, 238);
+            if (label == ColorLabel("pink")) return Color.FromArgb(244, 177, 230);
+            if (label == ColorLabel("purple")) return Color.FromArgb(205, 177, 240);
+            return Color.FromArgb(255, 242, 133);
         }
 
         private sealed class HighlightListItem
@@ -678,7 +675,7 @@ namespace CodexHighlighter
 
         private NoteEditorDialog(string quote, string note)
         {
-            Text = "编辑高亮笔记";
+            Text = Ui.T("编辑高亮笔记", "Edit highlight note");
             Icon = SystemIcons.Information;
             StartPosition = FormStartPosition.CenterParent;
             Size = new Size(560, 380);
@@ -694,7 +691,7 @@ namespace CodexHighlighter
             quoteLabel.Padding = new Padding(12, 10, 12, 4);
             quoteLabel.ForeColor = Color.DimGray;
             quoteLabel.AutoEllipsis = true;
-            quoteLabel.Text = "高亮文字：" + quote;
+            quoteLabel.Text = Ui.T("高亮文字：", "Highlighted text: ") + quote;
 
             noteBox = new TextBox();
             noteBox.Dock = DockStyle.Fill;
@@ -715,11 +712,11 @@ namespace CodexHighlighter
             buttons.FlowDirection = FlowDirection.RightToLeft;
             buttons.Padding = new Padding(10, 8, 10, 6);
             Button cancel = new Button();
-            cancel.Text = "取消";
+            cancel.Text = Ui.T("取消", "Cancel");
             cancel.DialogResult = DialogResult.Cancel;
             cancel.AutoSize = true;
             Button save = new Button();
-            save.Text = "保存";
+            save.Text = Ui.T("保存", "Save");
             save.DialogResult = DialogResult.OK;
             save.AutoSize = true;
             buttons.Controls.Add(cancel);
