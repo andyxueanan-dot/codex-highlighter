@@ -24,12 +24,74 @@
     "keydown", "keyup", "keypress", "beforeinput", "input",
     "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend",
   ];
+  // Chinese UI on Chinese Windows, English otherwise. The tray app passes its
+  // language in; the page language is only a fallback.
+  const LANG = /^zh/i.test(String(window.__CODEX_HIGHLIGHTER_LANG__ || navigator.language || "")) ? "zh" : "en";
+  const STRINGS = {
+    zh: {
+      colors: { yellow: "黄色", green: "绿色", cyan: "青色", pink: "粉色", purple: "紫色" },
+      highlightAs: (label) => `高亮为${label}`,
+      deleteHighlight: "删除高亮",
+      addNote: "添加笔记",
+      editNote: "编辑笔记",
+      noteLabel: (note) => `笔记：${note}`,
+      notePlaceholder: "给这处高亮写点笔记…",
+      noteAria: "高亮笔记",
+      noteHint: "Ctrl+Enter 保存 · Esc 取消",
+      cancel: "取消",
+      save: "保存",
+      close: "关闭",
+      outlineButton: "本对话高亮目录",
+      outlineHeading: "本对话高亮",
+      outlineTitle: (count) => `本对话高亮（${count}）`,
+      emptyColor: "这个颜色还没有高亮",
+      emptyAll: "这段对话还没有高亮",
+      filterAll: "全部",
+      showAll: "显示全部",
+      onlyColor: (label) => `只看${label}`,
+      retentionChanged: "备份已保存；记录期间发生变化，请重新划选以安全清理。",
+      retentionWriteFailed: (name) => `硬盘备份已保存，但写入当前高亮失败（${name}），原记录保留。`,
+      retentionDone: "已清理最早的 1,000 条高亮，硬盘备份已保存。",
+      retentionPending: "上一批高亮备份尚未写入本地，请稍后再试或启动高亮器。",
+      retentionSaving: "正在保存硬盘备份，完成后自动清理并添加本次高亮，请稍候。",
+      retentionFailed: (name) => `无法创建清理请求（${name}），原高亮已保留。`,
+    },
+    en: {
+      colors: { yellow: "Yellow", green: "Green", cyan: "Cyan", pink: "Pink", purple: "Purple" },
+      highlightAs: (label) => `Highlight ${label.toLowerCase()}`,
+      deleteHighlight: "Delete highlight",
+      addNote: "Add note",
+      editNote: "Edit note",
+      noteLabel: (note) => `Note: ${note}`,
+      notePlaceholder: "Write a note for this highlight…",
+      noteAria: "Highlight note",
+      noteHint: "Ctrl+Enter to save · Esc to cancel",
+      cancel: "Cancel",
+      save: "Save",
+      close: "Close",
+      outlineButton: "Highlights in this chat",
+      outlineHeading: "Highlights in this chat",
+      outlineTitle: (count) => `Highlights in this chat (${count})`,
+      emptyColor: "No highlights in this color yet",
+      emptyAll: "No highlights in this chat yet",
+      filterAll: "All",
+      showAll: "Show all",
+      onlyColor: (label) => `Only ${label.toLowerCase()}`,
+      retentionChanged: "Backup saved, but your highlights changed meanwhile. Select the text again to clean up safely.",
+      retentionWriteFailed: (name) => `Backup saved to disk, but saving the current highlights failed (${name}). Your existing highlights are kept.`,
+      retentionDone: "Removed the oldest 1,000 highlights. A backup was saved to disk.",
+      retentionPending: "The previous backup isn't saved to disk yet. Try again shortly, or start the highlighter.",
+      retentionSaving: "Saving a backup to disk. Old highlights will be cleaned up and this one added when it finishes.",
+      retentionFailed: (name) => `Couldn't start the cleanup (${name}). Your existing highlights are kept.`,
+    },
+  };
+  const T = STRINGS[LANG];
   const COLORS = {
-    yellow: { label: "黄色", value: "rgba(255, 235, 59, 0.78)" },
-    green: { label: "绿色", value: "rgba(139, 232, 90, 0.72)" },
-    cyan: { label: "青色", value: "rgba(92, 225, 230, 0.72)" },
-    pink: { label: "粉色", value: "rgba(239, 108, 214, 0.68)" },
-    purple: { label: "紫色", value: "rgba(155, 93, 229, 0.64)" },
+    yellow: { label: T.colors.yellow, value: "rgba(255, 235, 59, 0.78)" },
+    green: { label: T.colors.green, value: "rgba(139, 232, 90, 0.72)" },
+    cyan: { label: T.colors.cyan, value: "rgba(92, 225, 230, 0.72)" },
+    pink: { label: T.colors.pink, value: "rgba(239, 108, 214, 0.68)" },
+    purple: { label: T.colors.purple, value: "rgba(155, 93, 229, 0.64)" },
   };
   const MAX_HIGHLIGHTS = 2000;
   const RETENTION_BATCH_SIZE = 1000;
@@ -162,7 +224,7 @@
       // A different window or edit superseded this selection while disk I/O was pending.
       if (data.revision !== pending.revision || data.updatedAt !== pending.updatedAt) {
         pendingRetention = null;
-        retentionNotice("备份已保存；记录期间发生变化，请重新划选以安全清理。");
+        retentionNotice(T.retentionChanged);
         return false;
       }
       const removed = new Set(pending.backup.highlights.map((item) => item.id));
@@ -174,13 +236,13 @@
       };
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); }
       catch (error) {
-        retentionNotice(`硬盘备份已保存，但写入当前高亮失败（${error.name}），原记录保留。`);
+        retentionNotice(T.retentionWriteFailed(error.name));
         return false;
       }
       data = next;
       pendingRetention = null;
       scheduleApply(0);
-      retentionNotice("已清理最早的 1,000 条高亮，硬盘备份已保存。");
+      retentionNotice(T.retentionDone);
       return true;
     }
     // Drain an unacknowledged backup left by v1.2.9 without pruning again.
@@ -249,7 +311,7 @@
     try {
       // Keep the request in memory. No deletion until the native host confirms disk backup.
       if (exportRetentionBackup()) {
-        retentionNotice("上一批高亮备份尚未写入本地，请稍后再试或启动高亮器。");
+        retentionNotice(T.retentionPending);
         return false;
       }
       const oldest = data.highlights.map((item, index) => ({ item, index }))
@@ -265,10 +327,10 @@
       };
       pendingRetention = { backup, serialized: JSON.stringify(backup), anchor,
         revision: data.revision, updatedAt: data.updatedAt };
-      retentionNotice("正在保存硬盘备份，完成后自动清理并添加本次高亮，请稍候。");
+      retentionNotice(T.retentionSaving);
       return true;
     } catch (error) {
-      retentionNotice(`无法创建清理请求（${error.name}），原高亮已保留。`);
+      retentionNotice(T.retentionFailed(error.name));
       return false;
     }
   }
@@ -1399,7 +1461,7 @@
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.color = name;
-      button.title = `高亮为${color.label}`;
+      button.title = T.highlightAs(color.label);
       button.setAttribute("aria-label", button.title);
       const swatch = document.createElement("span");
       swatch.className = "swatch";
@@ -1420,7 +1482,7 @@
     deleteButton = document.createElement("button");
     deleteButton.type = "button";
     deleteButton.className = "delete";
-    deleteButton.title = "删除高亮";
+    deleteButton.title = T.deleteHighlight;
     deleteButton.setAttribute("aria-label", deleteButton.title);
     deleteButton.innerHTML = `
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -1486,8 +1548,8 @@
     hoverAnchorRect = rect;
     const note = data.highlights.find((anchor) => anchor.id === id)?.note || "";
     hoverNoteButton.classList.toggle("has-note", Boolean(note));
-    hoverNoteButton.title = note ? `笔记：${note}` : "添加笔记";
-    hoverNoteButton.setAttribute("aria-label", note ? "编辑笔记" : "添加笔记");
+    hoverNoteButton.title = note ? T.noteLabel(note) : T.addNote;
+    hoverNoteButton.setAttribute("aria-label", note ? T.editNote : T.addNote);
     hoverHost.style.display = "block";
     placeFloatingHost(hoverHost, rect, HOVER_BAR_WIDTH, HOVER_BAR_HEIGHT, false);
   }
@@ -1638,7 +1700,7 @@
     `;
     hoverDeleteButton = document.createElement("button");
     hoverDeleteButton.type = "button";
-    hoverDeleteButton.title = "删除高亮";
+    hoverDeleteButton.title = T.deleteHighlight;
     hoverDeleteButton.setAttribute("aria-label", hoverDeleteButton.title);
     hoverDeleteButton.innerHTML = `
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -1656,8 +1718,8 @@
     hoverNoteButton = document.createElement("button");
     hoverNoteButton.type = "button";
     hoverNoteButton.className = "note";
-    hoverNoteButton.title = "添加笔记";
-    hoverNoteButton.setAttribute("aria-label", "添加笔记");
+    hoverNoteButton.title = T.addNote;
+    hoverNoteButton.setAttribute("aria-label", T.addNote);
     hoverNoteButton.innerHTML = `
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path d="M5 19h4L19 9l-4-4L5 15v4Zm8-12 4 4"
@@ -1679,17 +1741,17 @@
     noteEditor.className = "editor";
     noteInput = document.createElement("textarea");
     noteInput.maxLength = MAX_NOTE_LENGTH;
-    noteInput.placeholder = "给这处高亮写点笔记…";
-    noteInput.setAttribute("aria-label", "高亮笔记");
+    noteInput.placeholder = T.notePlaceholder;
+    noteInput.setAttribute("aria-label", T.noteAria);
     const actions = document.createElement("div");
     actions.className = "actions";
     const hint = document.createElement("span");
     hint.className = "hint";
-    hint.textContent = "Ctrl+Enter 保存 · Esc 取消";
+    hint.textContent = T.noteHint;
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.className = "cancel";
-    cancel.textContent = "取消";
+    cancel.textContent = T.cancel;
     cancel.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -1698,7 +1760,7 @@
     const save = document.createElement("button");
     save.type = "button";
     save.className = "save";
-    save.textContent = "保存";
+    save.textContent = T.save;
     save.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -1761,7 +1823,7 @@
     const entries = outlineEntries();
     outlineCount.textContent = String(entries.length);
     outlineHost.style.display = "block";
-    outlineTitle.textContent = `本对话高亮（${entries.length}）`;
+    outlineTitle.textContent = T.outlineTitle(entries.length);
     for (const [name, chip] of outlineChips) {
       chip.classList.toggle("active", name === outlineFilter);
     }
@@ -1786,7 +1848,7 @@
       if (anchor.note) {
         const note = document.createElement("span");
         note.className = "note";
-        note.textContent = `笔记：${shortText(anchor.note, OUTLINE_NOTE_LENGTH)}`;
+        note.textContent = T.noteLabel(shortText(anchor.note, OUTLINE_NOTE_LENGTH));
         body.append(note);
       }
       item.append(dot, body);
@@ -1801,7 +1863,7 @@
     if (!items.length) {
       const empty = document.createElement("div");
       empty.className = "empty";
-      empty.textContent = entries.length ? "这个颜色还没有高亮" : "这段对话还没有高亮";
+      empty.textContent = entries.length ? T.emptyColor : T.emptyAll;
       items.push(empty);
     }
     outlineList.replaceChildren(...items);
@@ -1871,8 +1933,8 @@
     outlineToggle = document.createElement("button");
     outlineToggle.type = "button";
     outlineToggle.className = "toggle";
-    outlineToggle.title = "本对话高亮目录";
-    outlineToggle.setAttribute("aria-label", "本对话高亮目录");
+    outlineToggle.title = T.outlineButton;
+    outlineToggle.setAttribute("aria-label", T.outlineButton);
     outlineToggle.setAttribute("aria-expanded", "false");
     outlineToggle.innerHTML = `
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -1897,12 +1959,12 @@
     head.className = "head";
     outlineTitle = document.createElement("span");
     outlineTitle.className = "title";
-    outlineTitle.textContent = "本对话高亮";
+    outlineTitle.textContent = T.outlineHeading;
     const close = document.createElement("button");
     close.type = "button";
     close.className = "close";
-    close.title = "关闭";
-    close.setAttribute("aria-label", "关闭");
+    close.title = T.close;
+    close.setAttribute("aria-label", T.close);
     close.textContent = "×";
     close.addEventListener("pointerdown", (event) => event.preventDefault());
     close.addEventListener("click", (event) => {
@@ -1914,13 +1976,13 @@
 
     const chips = document.createElement("div");
     chips.className = "chips";
-    const filters = [["all", "全部"], ...Object.entries(COLORS).map(([name, color]) => [name, color.label])];
+    const filters = [["all", T.filterAll], ...Object.entries(COLORS).map(([name, color]) => [name, color.label])];
     for (const [name, label] of filters) {
       const chip = document.createElement("button");
       chip.type = "button";
       chip.className = name === "all" ? "chip" : "chip color";
       chip.dataset.filter = name;
-      chip.title = name === "all" ? "显示全部" : `只看${label}`;
+      chip.title = name === "all" ? T.showAll : T.onlyColor(label);
       chip.setAttribute("aria-label", chip.title);
       if (name === "all") chip.textContent = label;
       else chip.style.background = COLORS[name].value;

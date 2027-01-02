@@ -11,7 +11,12 @@ if (-not ($resolvedTestRoot.TrimEnd('\') + '\').StartsWith(
     throw "Test root escaped TEMP: $resolvedTestRoot"
 }
 
+$previousLanguage = $env:CODEX_HIGHLIGHTER_LANG
+$englishLaunchName = 'Codex (with highlights).lnk'
+$chineseLaunchName = 'Codex（带高亮）.lnk'
 try {
+    # Install in English first; the update step below switches to Chinese.
+    $env:CODEX_HIGHLIGHTER_LANG = 'en'
     $installerSource = Get-Content -LiteralPath (Join-Path $projectRoot 'install.ps1') -Raw
     if ($installerSource -notmatch 'Invoke-CimMethod\s+-ClassName\s+Win32_Process' -or
         $installerSource -notmatch '\.ShellExecute\(' -or
@@ -62,7 +67,7 @@ try {
     if ($startupLink.Arguments -ne '--startup') {
         throw 'Startup shortcut does not use background watch mode'
     }
-    $desktopLaunch = Join-Path $testDesktop 'Codex（带高亮）.lnk'
+    $desktopLaunch = Join-Path $testDesktop $englishLaunchName
     if (Test-Path -LiteralPath $desktopLaunch) {
         throw 'Installer created the desktop shortcut without -DesktopShortcut'
     }
@@ -70,7 +75,7 @@ try {
         -InstallRoot $resolvedTestRoot -NoStart -DesktopShortcut `
         -ProgramsDirectory $testPrograms -StartupDirectory $testStartup -DesktopDirectory $testDesktop
     foreach ($directory in @($testPrograms, $testDesktop)) {
-        $link = Read-TestShortcut (Join-Path $directory 'Codex（带高亮）.lnk')
+        $link = Read-TestShortcut (Join-Path $directory $englishLaunchName)
         if ($link.Arguments -ne '--open-codex' -or $link.TargetPath -ne $installedExecutable) {
             throw 'Combined launch shortcut must target the helper, not a version-specific Codex path'
         }
@@ -80,12 +85,19 @@ try {
         "/out:$installedExecutable" (Join-Path $projectRoot 'tests\InstallerHold.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Could not build running-installer fixture' }
     $lockedFixture = Start-Process -FilePath $installedExecutable -WindowStyle Hidden -PassThru
+    $env:CODEX_HIGHLIGHTER_LANG = 'zh'
     & (Join-Path $projectRoot 'install.ps1') `
         -InstallRoot $resolvedTestRoot -NoStart `
         -ProgramsDirectory $testPrograms -StartupDirectory $testStartup -DesktopDirectory $testDesktop
     if (-not $lockedFixture.WaitForExit(5000)) { throw 'Old app survived update' }
     if (Test-Path -LiteralPath $desktopLaunch) {
         throw 'Update without -DesktopShortcut did not remove the old desktop shortcut'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $testPrograms $chineseLaunchName))) {
+        throw 'Chinese install did not create the Chinese launch shortcut'
+    }
+    if (Test-Path -LiteralPath (Join-Path $testPrograms $englishLaunchName)) {
+        throw 'Switching language left the English launch shortcut behind'
     }
     New-Item -ItemType File -Path $desktopLaunch -Force | Out-Null
     if ((Get-FileHash $installedExecutable).Hash -ne (Get-FileHash (Join-Path $projectRoot 'dist\CodexHighlighter.exe')).Hash) {
@@ -112,8 +124,10 @@ try {
         throw 'Uninstaller did not remove the startup shortcut'
     }
     foreach ($directory in @($testPrograms, $testDesktop)) {
-        if (Test-Path -LiteralPath (Join-Path $directory 'Codex（带高亮）.lnk')) {
-            throw 'Uninstaller did not remove the combined launch shortcut'
+        foreach ($name in @($englishLaunchName, $chineseLaunchName)) {
+            if (Test-Path -LiteralPath (Join-Path $directory $name)) {
+                throw 'Uninstaller did not remove the combined launch shortcut'
+            }
         }
     }
 
@@ -127,6 +141,7 @@ try {
     Write-Output 'PASS installer-update-preserve-uninstall-purge'
 }
 finally {
+    $env:CODEX_HIGHLIGHTER_LANG = $previousLanguage
     if (Test-Path -LiteralPath $resolvedTestRoot) {
         Remove-Item -LiteralPath $resolvedTestRoot -Recurse -Force
     }

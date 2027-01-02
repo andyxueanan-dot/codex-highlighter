@@ -25,7 +25,7 @@ People open Codex from its own Start menu entry, taskbar pin or desktop icon, wh
 4. `CodexProcessManager.TerminateFreshLaunch` re-reads the process, checks again that it has the same creation time, the expected executable, no port and is still fresh, then ends only that process tree (descendants created after the root), deepest first, and waits up to eight seconds.
 5. Codex is reopened through the normal launch path with a free port. A two-minute cooldown prevents loops if the relaunch fails to connect.
 
-Users can turn this off with the tray item **从任意入口打开 Codex 都自动启用高亮**; it stores an `auto-restart-disabled` marker file in the data directory.
+Users can turn this off with the tray item **Enable highlights however Codex is opened** (Chinese: **从任意入口打开 Codex 都自动启用高亮**); it stores an `auto-restart-disabled` marker file in the data directory.
 
 Known limits: Codex's own sign-in autostart can run before the tray app (also started at sign-in), so that instance may be too old to restart and gets the notification instead. Ending the fresh instance briefly shows and closes a window.
 
@@ -56,13 +56,17 @@ Rolling retention: when a new selection brings the total to 2,000, the oldest 1,
 
 Notes are capped at 2,000 characters; blank notes are removed.
 
+## Language
+
+`Ui.T(chinese, english)` in `CodexHighlighter.cs` picks every native string: Chinese when the Windows display language is Chinese, English otherwise, with `CODEX_HIGHLIGHTER_LANG=zh|en` as an override. The host sets `window.__CODEX_HIGHLIGHTER_LANG__` before the injected script, and `highlighter.js` reads its labels from `STRINGS[LANG]`, so the page always matches the tray. Status text is display-only and never compared.
+
 ## Installer
 
 `install.ps1` installs per user under `%LOCALAPPDATA%\CodexHighlighter\app`, stops an older running copy, and creates:
 
-- Start menu: `Codex Highlighter.lnk` and `Codex（带高亮）.lnk` (`--open-codex`).
+- Start menu: `Codex Highlighter.lnk` and the launch shortcut (`--open-codex`), named `Codex（带高亮）.lnk` on Chinese Windows and `Codex (with highlights).lnk` otherwise. Installing in one language removes the other name; uninstall removes both.
 - Startup folder: `Codex Highlighter.lnk` (`--startup`, tray only, never opens Codex).
-- Desktop `Codex（带高亮）.lnk` only with `-DesktopShortcut`; otherwise an existing one is removed.
+- Desktop launch shortcut only with `-DesktopShortcut`; otherwise an existing one is removed.
 
 `WScript.Shell` converts shortcut file names to the ANSI code page, so shortcuts are saved under an ASCII name and renamed. Scripts that contain Chinese text must be saved as UTF-8 with BOM for Windows PowerShell 5.1.
 

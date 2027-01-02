@@ -4,7 +4,10 @@ const fs = require("fs");
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 
-const script = fs.readFileSync(process.argv[2], "utf8");
+const source = fs.readFileSync(process.argv[2], "utf8");
+// The tray app passes its language in; test both.
+const withLanguage = (lang) => `window.__CODEX_HIGHLIGHTER_LANG__ = "${lang}";\n${source}`;
+const HAN = /[\u4e00-\u9fff]/;
 const chromePath = process.argv[3];
 
 const fixture = `<!doctype html>
@@ -52,7 +55,7 @@ async function highlight(page, selector, length, color) {
     await page.route("http://highlight.test/**", (route) =>
       route.fulfill({ contentType: "text/html", body: fixture }));
     await page.goto("http://highlight.test/");
-    await page.addScriptTag({ content: script });
+    await page.addScriptTag({ content: withLanguage("zh") });
 
     // With no highlights the outline button stays hidden.
     assert.equal(await outline(page, (host) => host.style.display), "none");
@@ -133,6 +136,40 @@ async function highlight(page, selector, length, color) {
     // Cleanup removes the outline with the rest of the UI.
     await api(page, () => window.__CODEX_HIGHLIGHTER__.cleanup());
     assert.equal(await api(page, () => Boolean(document.querySelector("#codex-highlighter-outline-host"))), false);
+
+    // English UI: every label in the palette and the outline is English.
+    const english = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    await english.route("http://highlight.test/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: fixture }));
+    await english.goto("http://highlight.test/");
+    await english.addScriptTag({ content: withLanguage("en") });
+    await highlight(english, "#first", 5, "yellow");
+    await english.waitForFunction(() => window.__CODEX_HIGHLIGHTER__.health().resolved === 1);
+    await outline(english, (host, root) => root.querySelector(".toggle").click());
+    await outline(english, (host, root) => root.querySelector('.chip[data-filter="purple"]').click());
+    const labels = await api(english, () => {
+      const texts = [];
+      for (const id of ["codex-highlighter-toolbar-host", "codex-highlighter-outline-host"]) {
+        const root = document.getElementById(id).shadowRoot;
+        texts.push(root.textContent);
+        for (const node of root.querySelectorAll("[title], [aria-label], [placeholder]")) {
+          texts.push(node.title || "", node.getAttribute("aria-label") || "", node.getAttribute("placeholder") || "");
+        }
+      }
+      const outlineRoot = document.getElementById("codex-highlighter-outline-host").shadowRoot;
+      return {
+        texts,
+        title: outlineRoot.querySelector(".title").textContent,
+        empty: outlineRoot.querySelector(".empty")?.textContent,
+        swatch: document.getElementById("codex-highlighter-toolbar-host").shadowRoot
+          .querySelector('button[data-color="yellow"]').title,
+      };
+    });
+    assert.equal(labels.title, "Highlights in this chat (1)");
+    assert.equal(labels.empty, "No highlights in this color yet");
+    assert.equal(labels.swatch, "Highlight yellow");
+    const chinese = labels.texts.filter((text) => HAN.test(text));
+    assert.deepEqual(chinese, [], "English UI still shows Chinese text");
 
     process.stdout.write("PASS outline lists this page's highlights in order, filters, reveals and cleans up\n");
   } finally {

@@ -51,8 +51,19 @@ namespace CodexHighlighter
             catch (InvalidDataException) { rejected = true; }
             if (!rejected) throw new Exception("Note for a missing highlight was accepted");
 
+            bool previousChinese = Ui.Chinese;
+            Ui.Chinese = false;
+            string english = HighlightManagerForm.BuildMarkdown(
+                HighlightManagerForm.GetHighlights(withNote, false), new DateTime(2026, 12, 4, 23, 30, 0));
+            Ui.Chinese = true;
             string markdown = HighlightManagerForm.BuildMarkdown(
                 HighlightManagerForm.GetHighlights(withNote, false), new DateTime(2026, 12, 4, 23, 30, 0));
+            Ui.Chinese = previousChinese;
+            if (!english.StartsWith("# Codex highlights\n\nExported: 2026-12-04 23:30 · 2 highlights\n", StringComparison.Ordinal) ||
+                !english.Contains("- Color: Yellow") || !english.Contains("- Color: Green") ||
+                !english.Contains("- Note: why it matters\n  line two\n") ||
+                System.Text.RegularExpressions.Regex.IsMatch(english, "[\u4e00-\u9fff]"))
+                throw new Exception("Unexpected English Markdown export:\n" + english);
             int first = markdown.IndexOf("> first quote", StringComparison.Ordinal);
             int second = markdown.IndexOf("> second line A\n> second line B", StringComparison.Ordinal);
             if (!markdown.StartsWith("# Codex 高亮导出\n\n导出时间：2026-12-04 23:30 · 共 2 条\n", StringComparison.Ordinal) ||
@@ -61,7 +72,7 @@ namespace CodexHighlighter
                 !markdown.Contains("- 笔记：why it matters\n  line two\n") ||
                 markdown.Split(new[] { "\n## " }, StringSplitOptions.None).Length != 3)
                 throw new Exception("Unexpected Markdown export:\n" + markdown);
-            Console.WriteLine("PASS note editing, field preservation, Markdown export");
+            Console.WriteLine("PASS note editing, field preservation, Markdown export in Chinese and English");
 
             RunAutoRestartTests();
         }

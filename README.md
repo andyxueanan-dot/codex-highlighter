@@ -60,13 +60,13 @@ Your highlights are kept when you install a newer version.
 | Recolor or remove | Select the highlight again and pick another color or the trash can |
 | Quick delete | Hover the highlight and click the trash can |
 | Add a note | Hover the highlight and click the pencil (`Ctrl+Enter` saves) |
-| Find, export, back up | Right-click the tray icon and choose **管理高亮数据** (Manage highlight data) |
+| Find, export, back up | Right-click the tray icon and choose **Manage highlights** |
 
 ## Questions
 
 **The tray icon is grey.** Highlighting is not on for the current Codex window, usually because Codex was already open before the highlighter started. Quit Codex completely and open it again.
 
-**Codex closes and reopens when I open it.** That happens once, right after launch, when the highlighter turns highlighting on. Your conversations are not affected. If you prefer not to, untick **从任意入口打开 Codex 都自动启用高亮** in the tray menu and use **Codex（带高亮）** in the Start menu instead.
+**Codex closes and reopens when I open it.** That happens once, right after launch, when the highlighter turns highlighting on. Your conversations are not affected. If you prefer not to, untick **Enable highlights however Codex is opened** in the tray menu and use **Codex (with highlights)** in the Start menu instead.
 
 **Jump back does nothing.** Open the conversation the highlight belongs to first. Codex doesn't let the page know which conversation is which, so the jump works within the conversation on screen.
 
